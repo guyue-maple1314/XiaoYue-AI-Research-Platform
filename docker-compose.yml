@@ -1,0 +1,57 @@
+# 知机 RoboScientist 容器编排
+# 使用：
+#   核心服务（API + 沙箱）： docker compose --profile core up --build
+#   ROS2 深度场景（需 Linux + NVIDIA）：docker compose --profile ros2 up --build
+
+name: robo-scientist
+
+services:
+  # ---------- 核心：后端 API + 编排 ----------
+  api:
+    profiles: ["core"]
+    build:
+      context: .
+      dockerfile: docker/core/Dockerfile
+    image: robo-scientist-core:dev
+    env_file: .env
+    ports:
+      - "${ROBO_API_PORT:-8000}:8000"
+    volumes:
+      - ./data:/app/data
+      - ./workspace:/app/workspace
+    depends_on:
+      - sandbox
+    command: uvicorn robo_scientist.api.main:app --host 0.0.0.0 --port 8000
+
+  # ---------- 代码执行沙箱（禁网 + 资源限额） ----------
+  sandbox:
+    profiles: ["core"]
+    build:
+      context: .
+      dockerfile: docker/sandbox/Dockerfile
+    image: robo-scientist-sandbox:dev
+    network_mode: "none"
+    cpus: "4.0"
+    mem_limit: 8g
+    volumes:
+      - ./workspace:/workspace
+    # 常驻待命，由沙箱 MCP 通过 docker exec / API 调度（实现期细化）
+    command: ["sleep", "infinity"]
+
+  # ---------- 场景 B：ROS2 + Gazebo + Nav2 ----------
+  ros2-lab:
+    profiles: ["ros2"]
+    build:
+      context: .
+      dockerfile: docker/ros2/Dockerfile
+    image: robo-scientist-ros2:dev
+    environment:
+      - DISPLAY=${DISPLAY:-}
+      - TURTLEBOT3_MODEL=waffle
+      - GAZEBO_HEADLESS=1
+    volumes:
+      - ./workspace/ros2:/workspace
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+    devices:
+      - /dev/dri:/dev/dri
+    command: ["sleep", "infinity"]

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>知机 RoboScientist · 研究工作台</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">知</div>
+      <div>
+        <div class="brand-name">知机 RoboScientist</div>
+        <div class="brand-sub">AI4S 自主科研智能体</div>
+      </div>
+    </div>
+    <button id="btn-new" class="primary block">＋ 新建研究</button>
+    <div class="side-label">研究项目</div>
+    <div id="proj-list" class="proj-list"><div class="empty">暂无项目</div></div>
+    <div class="side-foot">
+      <button id="btn-theme" class="ghost block">切换主题</button>
+      <div id="health-badge" class="health">连接中…</div>
+    </div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <div class="title-wrap">
+        <h1 id="proj-title">研究工作台</h1>
+        <div id="proj-meta" class="muted">选择左侧项目，或新建一个研究</div>
+      </div>
+      <div class="top-actions">
+        <span id="worker-badge" class="badge hidden"></span>
+        <button id="btn-refresh" class="ghost">刷新</button>
+      </div>
+    </header>
+
+    <nav class="tabs" id="tabs">
+      <button data-view="home" class="tab active">总览 / 新建</button>
+      <button data-view="board" class="tab">研究看板</button>
+      <button data-view="stream" class="tab">实时消息流</button>
+      <button data-view="experiment" class="tab">实验</button>
+      <button data-view="literature" class="tab">文献与证据</button>
+      <button data-view="report" class="tab">报告</button>
+      <button data-view="graph" class="tab">谱系图</button>
+      <button data-view="usage" class="tab">用量与追踪</button>
+    </nav>
+
+    <section class="content">
+      <!-- 1. 总览 / 新建 -->
+      <div class="view active" id="view-home">
+        <div class="grid-2">
+          <div class="card">
+            <h2>新建研究项目</h2>
+            <label class="field">
+              <span>研究问题</span>
+              <textarea id="new-question" rows="4" placeholder="例：在 CartPole-v1 上，PPO 裁剪系数是否存在最优区间？请通过控制实验比较 0.1 / 0.2 / 0.3。"></textarea>
+            </label>
+            <label class="field"><span>项目标题（可选）</span><input id="new-title" placeholder="自动取问题前 30 字" /></label>
+            <label class="field"><span>实验场景</span>
+              <select id="new-scenario">
+                <option value="rl">场景 A · Gymnasium / SB3 强化学习</option>
+                <option value="ros2">场景 B · ROS2 / Nav2 导航（需 ros_lab）</option>
+              </select>
+            </label>
+            <button id="btn-create" class="primary">启动七角色研究闭环</button>
+            <p class="muted small">流程：检索 → 精读 → 假设 → 方案 → 审批 → 实验 → 统计 → 审稿 → 报告 → 归档</p>
+          </div>
+          <div class="card">
+            <h2>项目概览</h2>
+            <div id="home-summary" class="kv"><div class="empty">尚未选择项目</div></div>
+            <h3>未决事项</h3>
+            <div id="home-pending" class="list"><div class="empty">—</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 研究看板 -->
+      <div class="view" id="view-board">
+        <div class="card">
+          <div class="card-head"><h2>阶段时间线</h2><span id="board-phase" class="badge"></span></div>
+          <div id="timeline" class="timeline"></div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>当前任务与指标</h3>
+            <div id="board-metrics" class="kv"></div>
+          </div>
+          <div class="card">
+            <h3>待办 / 审批</h3>
+            <div id="board-pending" class="list"></div>
+            <div id="board-approval" class="approval hidden">
+              <div class="approval-title">⏸ 等待人工审批</div>
+              <div id="approval-summary"></div>
+              <label class="inline" style="margin:8px 0">
+                <input type="checkbox" id="approve-later-revisions" checked />
+                后续修订方案自动放行（审稿驳回后不再逐轮打断）
+              </label>
+              <div class="row">
+                <button id="btn-approve" class="primary">通过</button>
+                <button id="btn-reject" class="danger">驳回并修订</button>
+              </div>
+              <div id="approval-status" class="muted small"></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>继续研究摘要</h3>
+          <pre id="board-brief" class="pre"></pre>
+        </div>
+      </div>
+
+      <!-- 3. 实时消息流 -->
+      <div class="view" id="view-stream">
+        <div class="card stream-card">
+          <div class="card-head">
+            <h2>多智能体实时消息流</h2>
+            <div class="row">
+              <label class="inline"><input type="checkbox" id="auto-scroll" checked /> 自动滚动</label>
+              <button id="btn-clear-stream" class="ghost small">清屏</button>
+            </div>
+          </div>
+          <div id="stream" class="stream"></div>
+        </div>
+      </div>
+
+      <!-- 4. 实验 -->
+      <div class="view" id="view-experiment">
+        <div class="grid-2">
+          <div class="card"><h3>实验方案（DSL）</h3><pre id="exp-dsl" class="pre tall"></pre></div>
+          <div class="card"><h3>学习曲线（跨种子均值）</h3><canvas id="curve-canvas" width="720" height="360"></canvas></div>
+        </div>
+        <div class="card"><h3>运行列表</h3><div class="table-wrap"><table id="runs-table"></table></div></div>
+      </div>
+
+      <!-- 5. 文献与证据 -->
+      <div class="view" id="view-literature">
+        <div class="card"><h2>文献库</h2><div id="papers" class="papers"></div></div>
+        <div class="card"><h2>证据链 <span class="muted small">（claim ↔ 来源可回溯）</span></h2>
+          <div class="row"><input id="ev-search" placeholder="语义检索证据，如：裁剪系数 稳定性" /><button id="btn-ev-search" class="ghost">检索</button></div>
+          <div id="ev-search-hits" class="list"></div>
+          <div id="evidences" class="evidence-list"></div>
+        </div>
+      </div>
+
+      <!-- 6. 报告 -->
+      <div class="view" id="view-report">
+        <div class="card">
+          <div class="card-head"><h2>技术报告</h2>
+            <div class="row"><button id="btn-export" class="primary small">导出复现包</button></div>
+          </div>
+          <div id="export-result" class="muted small"></div>
+          <article id="report-body" class="report"></article>
+        </div>
+      </div>
+
+      <!-- 7. 谱系图 -->
+      <div class="view" id="view-graph">
+        <div class="card"><h2>假设 / 实验 / 证据谱系</h2><div id="graph-legend" class="legend"></div>
+          <svg id="graph-svg" width="100%" height="560"></svg>
+        </div>
+      </div>
+
+      <!-- 8. 用量与追踪 -->
+      <div class="view" id="view-usage">
+        <div class="card"><h2>模型调用追踪（token / 耗时 / 缓存）</h2><div id="trace-summary" class="kv"></div>
+          <div class="table-wrap"><table id="trace-table"></table></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-head"><h2 id="modal-title">提示</h2><button id="modal-close" class="ghost small">关闭</button></div>
+    <div id="modal-body" class="modal-body"></div>
+    <div id="modal-actions" class="row"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

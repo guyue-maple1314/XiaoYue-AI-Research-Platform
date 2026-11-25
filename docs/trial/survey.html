@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>知机 RoboScientist · 试用问卷</title>
+<style>
+  :root { --bg:#0e1116; --panel:#151a22; --panel2:#1b222c; --border:#262f3b;
+          --text:#e7ecf3; --muted:#8b97a8; --accent:#4f8cff; --ok:#55c598; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:14px/1.6 "Microsoft YaHei","PingFang SC",system-ui,sans-serif; padding:28px; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  h1 { font-size:20px; margin:0 0 6px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:22px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px;
+          padding:16px 18px; margin-bottom:16px; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  .q { margin: 10px 0; display:flex; gap:10px; align-items:flex-start; }
+  .q .t { flex:1; }
+  .scale { display:flex; gap:6px; flex:0 0 auto; }
+  .scale label { cursor:pointer; }
+  .scale input { display:none; }
+  .scale span { display:inline-block; width:34px; height:30px; line-height:30px; text-align:center;
+                border:1px solid var(--border); border-radius:6px; background:var(--panel2);
+                color:var(--muted); font-size:12px; }
+  .scale input:checked + span { background:var(--accent); color:#fff; border-color:var(--accent); }
+  input[type=text], input[type=number], textarea, select {
+    width:100%; background:var(--panel2); color:var(--text); border:1px solid var(--border);
+    border-radius:8px; padding:8px 10px; font:inherit; }
+  textarea { min-height:70px; resize:vertical; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > div { flex:1; min-width:180px; }
+  .muted { color:var(--muted); font-size:12px; }
+  button { border:0; border-radius:8px; padding:10px 18px; font:inherit; cursor:pointer; }
+  .primary { background:var(--accent); color:#fff; font-weight:600; }
+  .ghost { background:transparent; color:var(--text); border:1px solid var(--border); }
+  .bar { position:sticky; bottom:0; background:var(--bg); padding:14px 0; display:flex; gap:10px; }
+  .done { color:var(--ok); font-weight:600; }
+  .task { display:grid; grid-template-columns: 2fr 1fr 1fr; gap:8px; align-items:center; margin:8px 0; }
+  .task .name { font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>知机 RoboScientist · 外部试用问卷</h1>
+  <div class="sub">预计 10–15 分钟。数据仅用于竞赛评测与产品改进；请如实填写，可随时停止。</div>
+
+  <div class="card">
+    <h2>0. 基本信息</h2>
+    <div class="row">
+      <div><label class="muted">参与者编号</label><input id="pid" type="text" placeholder="如 P01" /></div>
+      <div><label class="muted">日期</label><input id="date" type="text" placeholder="YYYY-MM-DD" /></div>
+      <div><label class="muted">背景</label>
+        <select id="bg">
+          <option>RL / 机器人方向研究生</option>
+          <option>算法 / 软件工程师</option>
+          <option>其他科研方向</option>
+          <option>非科研人员</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>1. 任务记录（由组织者或试用者填写）</h2>
+    <div id="tasklist"></div>
+    <div class="row" style="margin-top:12px">
+      <div><label class="muted">人工完成同类任务估计耗时（小时）</label><input id="manual" type="number" step="0.5" min="0" /></div>
+      <div><label class="muted">使用本系统耗时（分钟，含审批等待）</label><input id="system" type="number" step="1" min="0" /></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>2. 系统可用性（SUS，1=非常不同意，5=非常同意）</h2>
+    <div id="sus"></div>
+  </div>
+
+  <div class="card">
+    <h2>3. 价值与可信度（1–5）</h2>
+    <div id="value"></div>
+  </div>
+
+  <div class="card">
+    <h2>4. 开放问题</h2>
+    <div class="muted">最有用/最打动你的功能是什么？为什么？</div>
+    <textarea id="open_best"></textarea>
+    <div class="muted" style="margin-top:10px">最让你困惑或受阻的地方（请具体到页面与操作）？</div>
+    <textarea id="open_confusing"></textarea>
+    <div class="muted" style="margin-top:10px">如果只能改进一件事，你会改什么？</div>
+    <textarea id="open_one"></textarea>
+  </div>
+
+  <div class="card">
+    <h2>5. 问题记录（可选）</h2>
+    <div class="row">
+      <div><label class="muted">严重度</label>
+        <select id="issue_sev"><option>P0</option><option selected>P1</option><option>P2</option></select></div>
+      <div><label class="muted">页面</label><input id="issue_page" type="text" placeholder="如 board / experiment" /></div>
+    </div>
+    <div class="muted" style="margin-top:8px">描述</div>
+    <textarea id="issue_desc" placeholder="一句话描述问题与复现步骤"></textarea>
+  </div>
+
+  <div class="bar">
+    <button class="primary" onclick="exportJson()">导出 JSON（发给组织者）</button>
+    <button class="ghost" onclick="copyJson()">复制到剪贴板</button>
+    <span id="status" class="muted"></span>
+  </div>
+</div>
+
+<script>
+const TASKS = [
+  ["A1_create", "A1 新建并启动研究"],
+  ["A2_board", "A2 读懂看板（当前阶段 + 1 条未决事项）"],
+  ["A3_stream", "A3 展开一条工具调用的数据"],
+  ["A4_approval", "A4 处理一次审批（通过/驳回 + 理由）"],
+  ["A5_experiment", "A5 找到指定 run 的曲线并说明差异"],
+  ["A6_evidence", "A6 核对一条结论的证据来源"],
+  ["A7_report_export", "A7 预览报告并导出复现包"],
+  ["A8_usage", "A8 读出 token 与失败调用数"]
+];
+document.getElementById("tasklist").innerHTML = TASKS.map(([k, name], i) => `
+  <div class="task">
+    <span class="name">${name}</span>
+    <select id="t_${k}"><option value="true">完成</option><option value="false">未完成</option></select>
+    <input id="s_${k}" type="number" min="0" placeholder="耗时(秒)" />
+  </div>`).join("");
+
+const SUS = [
+  "我愿意经常使用这个系统。",
+  "我发现这个系统不必要地复杂。",
+  "我认为这个系统易于使用。",
+  "我认为我需要技术人员帮助才能使用这个系统。",
+  "我发现系统中的各项功能整合得很好。",
+  "我认为系统中存在太多不一致。",
+  "我认为大多数人能很快学会使用这个系统。",
+  "我发现这个系统使用起来非常笨拙。",
+  "我对使用这个系统很有信心。",
+  "我需要先学习很多东西才能开始使用这个系统。"
+];
+const VALUE = [
+  ["saves_time", "该系统节省了我完成同类研究任务的时间。"],
+  ["statistics_trust", "系统给出的统计结论是可信的（检验/效应量/CI/校正）。"],
+  ["traceability", "报告中的每条结论都能追溯到证据来源。"],
+  ["honest_limitations", "系统会如实承认局限与不确定性，而不是夸大结论。"],
+  ["continue_using", "我愿意在真实科研工作中继续使用它。"]
+];
+function scale(name, idx) {
+  let html = '<div class="scale">';
+  for (let v = 1; v <= 5; v++) {
+    html += `<label><input type="radio" name="${name}" value="${v}" ${v === 3 ? "checked" : ""} /><span>${v}</span></label>`;
+  }
+  return html + "</div>";
+}
+document.getElementById("sus").innerHTML = SUS.map((t, i) =>
+  `<div class="q"><div class="t">${i + 1}. ${t}</div>${scale("sus" + i, i)}</div>`).join("");
+document.getElementById("value").innerHTML = VALUE.map(([k, t]) =>
+  `<div class="q"><div class="t">${t}</div>${scale("val_" + k, k)}</div>`).join("");
+
+function val(name, dflt = 3) {
+  const el = document.querySelector(`input[name="${name}"]:checked`);
+  return el ? Number(el.value) : dflt;
+}
+function task(key) {
+  return {
+    completed: document.getElementById("t_" + key).value === "true",
+    seconds: Number(document.getElementById("s_" + key).value || 0),
+    notes: ""
+  };
+}
+function build() {
+  const pid = (document.getElementById("pid").value || "P00").trim();
+  const issue = document.getElementById("issue_desc").value.trim();
+  const tasks = Object.fromEntries(TASKS.map(([k]) => [k, task(k)]));
+  return {
+    participant_id: pid,
+    date: document.getElementById("date").value.trim(),
+    background: document.getElementById("bg").value,
+    tasks: tasks,
+    sus: SUS.map((_, i) => val("sus" + i)),
+    value: Object.fromEntries(VALUE.map(([k]) => [k, val("val_" + k)])),
+    open: {
+      best: document.getElementById("open_best").value.trim(),
+      confusing: document.getElementById("open_confusing").value.trim(),
+      one_change: document.getElementById("open_one").value.trim()
+    },
+    manual_baseline_hours: Number(document.getElementById("manual").value || 0) || null,
+    system_minutes: Number(document.getElementById("system").value || 0) || null,
+    issues: issue ? [{ id: pid + "-1", severity: document.getElementById("issue_sev").value,
+                      page: document.getElementById("issue_page").value.trim(), desc: issue }] : []
+  };
+}
+function exportJson() {
+  const data = build();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${data.participant_id || "trial"}.json`;
+  a.click();
+  document.getElementById("status").innerHTML = '<span class="done">已导出，请把文件发给组织者</span>';
+}
+async function copyJson() {
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(build(), null, 2));
+    document.getElementById("status").innerHTML = '<span class="done">已复制到剪贴板</span>';
+  } catch (e) {
+    document.getElementById("status").textContent = "复制失败，请用导出按钮";
+  }
+}
+</script>
+</body>
+</html>

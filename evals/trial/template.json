@@ -1,0 +1,33 @@
+{
+  "participant_id": "P01",
+  "date": "2026-11-XX",
+  "background": "RL 研究生",
+  "tasks": {
+    "A1_create": {"completed": true, "seconds": 95, "notes": ""},
+    "A2_board": {"completed": true, "seconds": 60, "notes": ""},
+    "A3_stream": {"completed": true, "seconds": 45, "notes": ""},
+    "A4_approval": {"completed": true, "seconds": 70, "notes": ""},
+    "A5_experiment": {"completed": true, "seconds": 80, "notes": ""},
+    "A6_evidence": {"completed": true, "seconds": 75, "notes": ""},
+    "A7_report_export": {"completed": true, "seconds": 60, "notes": ""},
+    "A8_usage": {"completed": true, "seconds": 30, "notes": ""}
+  },
+  "sus": [4, 2, 4, 2, 4, 2, 4, 2, 4, 2],
+  "value": {
+    "saves_time": 4,
+    "statistics_trust": 4,
+    "traceability": 5,
+    "honest_limitations": 5,
+    "continue_using": 4
+  },
+  "open": {
+    "best": "证据链可以点到论文页，报告里的结论不是空话。",
+    "confusing": "审批弹窗出现时不确定要批准的是方案还是预算。",
+    "one_change": "审批弹窗里把待批准内容摘要放在最上面。"
+  },
+  "manual_baseline_hours": 6.0,
+  "system_minutes": 28,
+  "issues": [
+    {"id": "P01-1", "severity": "P1", "page": "board", "desc": "审批弹窗缺待批准内容摘要"}
+  ]
+}

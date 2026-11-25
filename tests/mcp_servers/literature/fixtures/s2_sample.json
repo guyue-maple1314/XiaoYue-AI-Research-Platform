@@ -1,0 +1,34 @@
+{
+  "total": 2,
+  "offset": 0,
+  "data": [
+    {
+      "paperId": "72cd8f40d1a8ec907d9c0c2f8e9b001122334455",
+      "title": "Proximal Policy Optimization Algorithms",
+      "authors": [
+        {"name": "John Schulman"},
+        {"name": "Filip Wolski"},
+        {"name": "Prafulla Dhariwal"}
+      ],
+      "year": 2017,
+      "abstract": "We propose a new family of policy gradient methods for reinforcement learning.",
+      "externalIds": {"DOI": "10.48550/arXiv.1707.06347", "ArXiv": "1707.06347"},
+      "url": "https://www.semanticscholar.org/paper/72cd8f40",
+      "openAccessPdf": {"url": "https://arxiv.org/pdf/1707.06347", "status": "GREEN"},
+      "venue": "arXiv",
+      "citationCount": 15000
+    },
+    {
+      "paperId": "aa11bb22cc33dd44ee55ff6600778899aabbccdd",
+      "title": "Trust Region Policy Optimization",
+      "authors": [{"name": "John Schulman"}],
+      "year": 2015,
+      "abstract": "We describe an iterative procedure for optimizing policies with guaranteed monotonic improvement.",
+      "externalIds": {"DOI": "10.48550/arXiv.1502.05477", "ArXiv": "1502.05477"},
+      "url": "https://www.semanticscholar.org/paper/aa11bb22",
+      "openAccessPdf": null,
+      "venue": "ICML",
+      "citationCount": 8000
+    }
+  ]
+}

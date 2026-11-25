@@ -1,0 +1,41 @@
+{
+  "status": "ok",
+  "message-type": "work-list",
+  "message": {
+    "items-per-page": 2,
+    "query": { "search-terms": "proximal policy optimization" },
+    "items": [
+      {
+        "DOI": "10.48550/arxiv.1707.06347",
+        "title": ["Proximal Policy Optimization Algorithms"],
+        "author": [
+          {"given": "John", "family": "Schulman"},
+          {"given": "Filip", "family": "Wolski"},
+          {"given": "Prafulla", "family": "Dhariwal"}
+        ],
+        "issued": {"date-parts": [[2017, 7, 20]]},
+        "created": {"date-parts": [[2017, 8, 1]]},
+        "container-title": ["arXiv preprint"],
+        "abstract": "<jats:p>We propose a new family of policy gradient methods for reinforcement learning, which alternate between sampling data through interaction with the environment.</jats:p>",
+        "URL": "https://doi.org/10.48550/arxiv.1707.06347",
+        "is-referenced-by-count": 42,
+        "type": "journal-article"
+      },
+      {
+        "DOI": "10.5555/fake.trpo.2015",
+        "title": ["Trust Region Policy Optimization"],
+        "author": [
+          {"given": "John", "family": "Schulman"},
+          {"given": "Sergey", "family": "Levine"}
+        ],
+        "issued": {"date-parts": [[2015]]},
+        "published-print": {"date-parts": [[2015]]},
+        "container-title": ["Proceedings of ICML"],
+        "abstract": "",
+        "URL": "https://doi.org/10.5555/fake.trpo.2015",
+        "is-referenced-by-count": 99,
+        "type": "proceedings-article"
+      }
+    ]
+  }
+}

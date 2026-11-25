@@ -1,0 +1,9 @@
+﻿question_id,config,completed,phase,supported,conclusion_consistency,citation_coverage,n_papers,n_evidences,n_runs,n_runs_success,n_roles_active,tool_calls,tool_errors,hitl,report_chars,review_decision,tokens,model_calls,cached_calls,elapsed_sec,error
+Q01,full,True,completed,False,1.0,0.9091,3,10,24,24,7,9,0,0,4908,approve,46829,13,1,411.4,
+Q01,single_agent,True,completed,False,1.0,1.0,3,11,12,12,1,10,0,0,5882,approve,33960,12,12,64.5,
+Q01,no_memory,True,completed,False,1.0,0.9,3,10,8,8,7,6,0,0,4893,approve,24052,8,2,220.8,
+Q01,no_review,True,completed,False,1.0,1.0,3,10,6,6,6,6,0,0,5060,approve,33633,10,2,284.2,
+Q08,full,True,completed,False,1.0,0.9167,3,13,12,12,7,10,0,0,4960,approve,58409,15,1,419.7,
+Q08,single_agent,True,completed,False,1.0,0.9,3,9,12,12,1,10,0,0,5219,approve,32736,12,4,183.8,
+Q08,no_memory,True,completed,False,1.0,1.0,3,13,12,12,7,11,0,0,6734,approve,53632,15,5,394.9,
+Q08,no_review,True,completed,False,1.0,0.9167,3,10,6,6,6,5,0,0,5904,approve,43415,8,1,368.7,

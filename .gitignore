@@ -1,0 +1,73 @@
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.installed.cfg
+*.egg
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+coverage.xml
+.tox/
+
+# ===== Node / Next.js =====
+node_modules/
+frontend/.next/
+frontend/out/
+frontend/build/
+frontend/.env*.local
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ===== 密钥与环境 =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ===== 运行时数据（研究产物/数据库/日志）=====
+data/
+workspace/
+runs/
+*.sqlite
+*.sqlite3
+*.db
+logs/
+*.log
+chroma_db/
+.evidence/
+
+# ===== IDE / OS =====
+.idea/
+.vscode/
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# ===== Docker / ROS =====
+docker/ros2/.gazebo/
+*.world~
+
+# ===== 大文件 / 模型缓存 =====
+*.mp4
+assets/videos/*.mp4
+.cache/
+models/
+
+# ===== 提交产物 / 临时分享包（可由 scripts/ 重新生成）=====
+submission/
+.trae-html-share-packages/

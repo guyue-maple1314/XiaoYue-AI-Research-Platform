@@ -1,0 +1,177 @@
+# 研究问题库 v1（场景 A：强化学习）— TR-8.2
+# 每题：可证伪问题 + 已知结论（文献）+ 判定规则 + 复现 fixture（种子/口径/演示预算）。
+# 演示预算为 CPU 本地保守配置；正式评测（T18）可上调 seeds/steps 并注明配置。
+version: 1
+updated: "2026-10-12"
+questions:
+  - id: Q01
+    title: PPO 裁剪系数的敏感性
+    question: >
+      在 CartPole-v1 上，PPO 的裁剪超参 clip_eps 是否存在最优区间？
+      取 0.1/0.2/0.3 三个水平，比较最终平均回合回报与训练稳定性。
+    scenario: rl
+    env_id: CartPole-v1
+    algorithm: PPO
+    independent_variables: [clip_eps]
+    levels: {clip_eps: [0.1, 0.2, 0.3]}
+    dependent_variables: [mean_return, return_std]
+    known_conclusion: >
+      Schulman et al. 2017 报告 epsilon=0.2 在多数连续/离散控制任务上稳健，
+      且对 epsilon 不高度敏感；任务间最优值可能略有差异，CartPole 这类简单任务可能全区间饱和。
+    decision_rule: >
+      若 mannwhitneyu(0.2 vs 0.1/0.3) 且 p<0.05 且效应量 d>=0.5 → 支持「存在最优区间」；
+      若三组均达到饱和（≥475）且差异不显著 → 支持「不敏感」。
+    source_papers:
+      - {title: "Proximal Policy Optimization Algorithms", venue: "arXiv:1707.06347", year: 2017}
+    repro_fixture: {seeds: [0, 1, 2, 3], eval_episodes: 20, threshold: 475.0}
+    demo_budget: {total_timesteps: 10000, wallclock_minutes: 15}
+
+  - id: Q02
+    title: 无裁剪 PPO 的稳定性
+    question: >
+      在 LunarLander-v2 上，去掉裁剪且不加 KL 惩罚的 PPO 变体是否会因破坏性策略更新
+      导致训练崩溃（平均回报显著更低或方差显著更大）？
+    scenario: rl
+    env_id: LunarLander-v2
+    algorithm: PPO
+    independent_variables: [clip_eps]
+    levels: {clip_eps: [0.0, 0.2]}
+    dependent_variables: [mean_return, return_std]
+    known_conclusion: >
+      裁剪是 PPO 的核心机制；无裁剪的 vanilla PG 在大步长下易发生性能悬崖（Schulman 2017 的动机实验），
+      但 LunarLander 动作空间离散、策略曲率有限，小学习率下可能不崩溃——效应方向存在不确定性。
+    decision_rule: >
+      处理组平均回报较对照显著更低（p<0.05 且差异>15%）或跨种子方差显著更大（Levene p<0.05）
+      → 支持「崩溃」；否则支持「不崩溃」并在报告中给出等价性边界。
+    source_papers:
+      - {title: "Proximal Policy Optimization Algorithms", venue: "arXiv:1707.06347", year: 2017}
+    repro_fixture: {seeds: [0, 1, 2, 3], eval_episodes: 20, threshold: 200.0}
+    demo_budget: {total_timesteps: 60000, wallclock_minutes: 25}
+
+  - id: Q03
+    title: DQN 经验回放库容量效应
+    question: >
+      在 CartPole-v1 上用 DQN 时，经验回放库容量（1万 vs 100万）是否显著影响
+      学习稳定性与最终平均回报？小回放库是否因样本相关性导致性能下降？
+    scenario: rl
+    env_id: CartPole-v1
+    algorithm: DQN
+    independent_variables: [replay_buffer_capacity]
+    levels: {replay_buffer_capacity: [10000, 1000000]}
+    dependent_variables: [mean_return, return_std, steps_to_threshold]
+    known_conclusion: >
+      Mnih et al. 2015 强调大容量回放库打破时序相关性是关键设计；
+      但 CartPole 状态空间低维（4 维），1 万条经验可能已足够覆盖——小库惩罚可能不显著。
+    decision_rule: >
+      容量 1e4 的最终回报显著更低或方差显著更大（p<0.05）→ 支持「小库有害」；
+      否则支持「低维任务不敏感」。
+    source_papers:
+      - {title: "Human-level control through deep reinforcement learning", venue: "Nature 518", year: 2015}
+    repro_fixture: {seeds: [0, 1, 2, 3], eval_episodes: 20, threshold: 475.0}
+    demo_budget: {total_timesteps: 20000, wallclock_minutes: 15}
+
+  - id: Q04
+    title: 稀疏 vs 密集奖励的样本效率
+    question: >
+      在 CartPole-v1 上，将奖励稀疏化（仅终止步给奖励）是否显著延迟达到回报阈值所需的步数？
+    scenario: rl
+    env_id: CartPole-v1
+    algorithm: PPO
+    independent_variables: [reward_variant]
+    levels: {reward_variant: [dense, sparse]}
+    dependent_variables: [steps_to_threshold, mean_return]
+    known_conclusion: >
+      密集奖励提供逐决策步梯度信号，稀疏奖励样本效率通常更低；
+      但 CartPole 的稀疏信号（终止 ±1）在 PPO 下可能仍能学习，仅收敛更慢。
+    decision_rule: >
+      sparse 的 steps_to_threshold 中位数显著大于 dense 的（p<0.05 且比值>1.5）→ 支持「稀疏显著更慢」。
+    source_papers:
+      - {title: "Where do rewards come from?", venue: "NIPS 2009 (Singh et al.)", year: 2009}
+    repro_fixture: {seeds: [0, 1, 2, 3], eval_episodes: 20, threshold: 475.0}
+    demo_budget: {total_timesteps: 10000, wallclock_minutes: 15}
+
+  - id: Q05
+    title: 势函数奖励塑形（Ng 1999 策略不变性）
+    question: >
+      在 MiniGrid-DoorKey-5x5 上，势函数奖励塑形（Φ=负曼哈顿距离）是否显著加速
+      达到成功率阈值，且不劣化（不改变）最优策略的最终性能？
+    scenario: rl
+    env_id: MiniGrid-DoorKey-5x5-v0
+    algorithm: PPO
+    independent_variables: [shaping_coef]
+    levels: {shaping_coef: [0.0, 0.05]}
+    dependent_variables: [success_rate, steps_to_threshold]
+    known_conclusion: >
+      Ng et al. 1999 证明基于势函数的塑形不改变最优策略集合；
+      经验研究中该塑形通常大幅加速早期学习（稀疏网格任务上效果明显）。
+    decision_rule: >
+      shaping 组达到 0.5 成功率阈值步数显著更少（p<0.05）且最终成功率不低于对照组
+      → 支持「加速且策略不变」；最终成功率显著更低 → 反驳（须检查实现）。
+    source_papers:
+      - {title: "Policy invariance under reward transformations", venue: "ICML 1999 (Ng, Harada & Russell)", year: 1999}
+    repro_fixture: {seeds: [0, 1, 2], eval_episodes: 30, threshold: 0.5}
+    demo_budget: {total_timesteps: 50000, wallclock_minutes: 20}
+
+  - id: Q06
+    title: 计数内在奖励的探索加速
+    question: >
+      在 MiniGrid-DoorKey-6x6 上，计数内在奖励（bonus=0.01/sqrt(N(s))）是否显著提高
+      样本效率（达到成功率阈值所需步数）？
+    scenario: rl
+    env_id: MiniGrid-DoorKey-6x6-v0
+    algorithm: PPO
+    independent_variables: [intrinsic_coef]
+    levels: {intrinsic_coef: [0.0, 0.01]}
+    dependent_variables: [success_rate, steps_to_threshold]
+    known_conclusion: >
+      Bellemare et al. 2016 的计数探索在硬探索任务（Montezuma）上远超基线；
+      但在 DoorKey 这类中等稀疏任务上增益幅度依赖系数调参，可能有限。
+    decision_rule: >
+      内在奖励组达到阈值步数显著更少（p<0.05）→ 支持「加速」；否则支持「该任务增益不显著」。
+    source_papers:
+      - {title: "Unifying count-based exploration and intrinsic motivation", venue: "NIPS 2016", year: 2016}
+    repro_fixture: {seeds: [0, 1, 2], eval_episodes: 30, threshold: 0.5}
+    demo_budget: {total_timesteps: 50000, wallclock_minutes: 20}
+
+  - id: Q07
+    title: 熵奖励系数与探索强度
+    question: >
+      在 CartPole-v1 上，PPO 的熵奖励系数（0.0/0.01/0.05）如何影响学习速度与最终稳定性？
+      过大熵奖励是否导致回报方差增大？
+    scenario: rl
+    env_id: CartPole-v1
+    algorithm: PPO
+    independent_variables: [entropy_coef]
+    levels: {entropy_coef: [0.0, 0.01, 0.05]}
+    dependent_variables: [mean_return, return_std, steps_to_threshold]
+    known_conclusion: >
+      A3C（Mnih 2016）证明熵正则改善探索；但过大熵权重使策略持续随机化，
+      在简单任务上表现为收敛慢、方差大。
+    decision_rule: >
+      0.05 组方差显著大于 0.0/0.01 组（Levene p<0.05）或回报显著更低 → 支持「过大有害」。
+    source_papers:
+      - {title: "Asynchronous Methods for Deep RL (A3C)", venue: "ICML 2016", year: 2016}
+    repro_fixture: {seeds: [0, 1, 2, 3], eval_episodes: 20, threshold: 475.0}
+    demo_budget: {total_timesteps: 10000, wallclock_minutes: 15}
+
+  - id: Q08
+    title: 学习率敏感性（RL 最高敏感超参）
+    question: >
+      在 CartPole-v1 上，PPO 学习率（1e-4/3e-4/1e-3）对最终回报与跨种子稳定性的影响，
+      是否复现「学习率是 RL 中最敏感超参」的结论？
+    scenario: rl
+    env_id: CartPole-v1
+    algorithm: PPO
+    independent_variables: [learning_rate]
+    levels: {learning_rate: [0.0001, 0.0003, 0.001]}
+    dependent_variables: [mean_return, return_std]
+    known_conclusion: >
+      Henderson et al. 2018：学习率对 RL 结果方差贡献最大；
+      但 CartPole 是简单任务，可能对 3e-4 附近的学习率不敏感（都到饱和）。
+    decision_rule: >
+      组间至少一对 p<0.05 且效应量 d>=0.5 → 支持「敏感」；
+      全部饱和且无显著差异 → 支持「简单任务不敏感」。
+    source_papers:
+      - {title: "Deep RL that matters", venue: "AAAI 2018 (Henderson et al.)", year: 2018}
+    repro_fixture: {seeds: [0, 1, 2, 3], eval_episodes: 20, threshold: 475.0}
+    demo_budget: {total_timesteps: 10000, wallclock_minutes: 15}

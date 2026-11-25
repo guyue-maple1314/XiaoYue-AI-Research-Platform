@@ -1,0 +1,22 @@
+{
+  "doi": "10.48550/arxiv.1707.06347",
+  "is_oa": true,
+  "oa_status": "green",
+  "best_oa_location": {
+    "url_for_pdf": "https://arxiv.org/pdf/1707.06347",
+    "url": "https://arxiv.org/abs/1707.06347",
+    "url_for_landing_page": "https://arxiv.org/abs/1707.06347",
+    "host_type": "repository",
+    "license": "CC-BY-4.0",
+    "version": "submittedVersion"
+  },
+  "oa_locations": [
+    {
+      "url_for_pdf": "https://arxiv.org/pdf/1707.06347",
+      "url": "https://arxiv.org/abs/1707.06347",
+      "host_type": "repository",
+      "license": "CC-BY-4.0",
+      "version": "submittedVersion"
+    }
+  ]
+}
