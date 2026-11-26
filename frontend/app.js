@@ -117,6 +117,7 @@ function bindUI() {
   $('#btn-export').onclick = exportBundle;
   $('#btn-ev-search').onclick = searchEvidence;
   $('#ev-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') searchEvidence(); });
+  bindImportPanel();
   $('#modal-close').onclick = () => $('#modal').classList.add('hidden');
 }
 
@@ -128,6 +129,7 @@ function switchView(name) {
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   if (name === 'experiment') renderExperiment();
   if (name === 'stream') renderStream();
+  if (name === 'literature') loadLocalLibrary();
   if (name === 'usage') renderUsage();
   if (name === 'graph' && S.detail) { S.graphLoaded = false; renderGraph(S.detail); }
 }
@@ -675,6 +677,86 @@ async function drawCurves(runs) {
 }
 
 /* ---------------------------------------------------------------- 文献 */
+
+function bindImportPanel() {
+  const toggle = $('#btn-import-toggle');
+  if (toggle) toggle.onclick = () => $('#import-panel').classList.toggle('hidden');
+  const refresh = $('#btn-local-refresh');
+  if (refresh) refresh.onclick = () => loadLocalLibrary();
+  const fileInput = $('#import-file');
+  if (fileInput) {
+    fileInput.onchange = () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        $('#import-text').value = String(reader.result || '');
+        $('#import-result').textContent = `已读取文件：${file.name}`;
+      };
+      reader.onerror = () => toast('读取失败', '无法读取该文件，请改用粘贴文本');
+      reader.readAsText(file, 'utf-8');  // 只读文本填充，不上传文件
+    };
+  }
+  const btn = $('#btn-import');
+  if (btn) {
+    btn.onclick = (e) => {
+      if (e) e.preventDefault();  // 阻止任何表单默认提交
+      importBibliography();
+    };
+  }
+}
+
+async function importBibliography() {
+  const text = ($('#import-text').value || '').trim();
+  if (!text) { toast('提示', '请先粘贴题录内容或选择文件'); return; }
+  const btn = $('#btn-import');
+  btn.disabled = true; btn.textContent = '导入中…';
+  try {
+    const res = await api('/api/library/import', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    });
+    const msg = `已导入 ${res.imported || 0} 篇（格式：${res.format || '未知'}）`;
+    $('#import-result').textContent = msg;
+    toast('导入完成', esc(msg));
+    await loadLocalLibrary();
+    await refreshDetail().catch(() => {});
+  } catch (e) {
+    $('#import-result').textContent = '导入失败：' + e.message;
+    toast('导入失败', esc(e.message));
+  } finally {
+    btn.disabled = false; btn.textContent = '导入';
+  }
+}
+
+/* 本地文献库（全局共享）：检索入库 + 用户导入的题录 */
+async function loadLocalLibrary() {
+  const box = $('#local-lib');
+  if (!box) return;
+  box.innerHTML = '<div class="empty">加载中…</div>';
+  try {
+    const data = await api('/api/library?limit=50');
+    const papers = data.papers || [];
+    if (!papers.length) {
+      box.innerHTML = '<div class="empty">本地文献库为空。可点上方「导入题录」，把知网/EndNote/RefWorks 导出的 RIS 或 BibTeX 导入。</div>';
+      return;
+    }
+    box.innerHTML = papers.map((p) => {
+      const src = String(p.source || '');
+      const tag = src.startsWith('import:') ? '导入' : (src || '检索');
+      const authors = (p.authors || []).slice(0, 3).join(', ');
+      const meta = [authors, p.year, p.venue].filter(Boolean).map(esc).join(' · ');
+      const cited = p.citation_count == null ? '' : ` <span class="muted small">被引 ${esc(p.citation_count)}</span>`;
+      return `<div class="paper">
+        <div class="pt">${esc(p.title || p.paper_id)}</div>
+        <div class="pa">${meta}</div>
+        <div class="pa"><span class="badge">${esc(tag)}</span>${cited}</div>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    box.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
+  }
+}
 
 function renderLiterature(d) {
   const s = d.state || {};

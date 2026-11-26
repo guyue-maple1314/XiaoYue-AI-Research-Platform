@@ -73,6 +73,13 @@ class Settings(BaseSettings):
         default="XiaoYue/0.1 (+https://github.com/guyue-maple1314/XiaoYue-AI-Research-Platform)",
         alias="LITERATURE_USER_AGENT",
     )
+    #: Crossref / OpenAlex polite pool 联系邮箱（不带会被限流 429）
+    literature_mailto: str = Field(default="", alias="LITERATURE_MAILTO")
+
+    @property
+    def literature_contact_email(self) -> str:
+        """polite pool 邮箱：优先 LITERATURE_MAILTO，其次 UNPAYWALL_EMAIL，最后兜底常量。"""
+        return self.literature_mailto or self.unpaywall_email or "team@xiaoyue.local"
 
     @property
     def fallback_models(self) -> list[str]:

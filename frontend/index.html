@@ -1,10 +1,10 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>晓悦 XiaoYue · AI 科研系统平台</title>
-<link rel="stylesheet" href="styles.css?v=9" />
+<link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
 <div id="app">
@@ -138,7 +138,31 @@
 
       <!-- 5. 文献与证据 -->
       <div class="view" id="view-literature">
+        <div class="card">
+          <div class="card-head">
+            <h2>导入题录</h2>
+            <button id="btn-import-toggle" class="ghost small">导入题录</button>
+          </div>
+          <div id="import-panel" class="hidden">
+            <label class="field">
+              <span>题录内容（RIS / BibTeX）</span>
+              <textarea id="import-text" rows="8" placeholder="把知网/EndNote/RefWorks/NoteExpress 导出的 RIS 或 BibTeX 内容粘贴到这里"></textarea>
+            </label>
+            <div class="row">
+              <input type="file" id="import-file" accept=".ris,.bib,.txt" />
+              <button id="btn-import" class="primary small">导入</button>
+            </div>
+            <div id="import-result" class="muted small"></div>
+          </div>
+        </div>
         <div class="card"><h2>文献库</h2><div id="papers" class="papers"></div></div>
+        <div class="card">
+          <div class="card-head">
+            <h2>本地文献库 <span class="muted small">（检索入库 + 导入题录，全局共享）</span></h2>
+            <button id="btn-local-refresh" class="ghost small">刷新</button>
+          </div>
+          <div id="local-lib" class="papers"></div>
+        </div>
         <div class="card"><h2>证据链 <span class="muted small">（claim ↔ 来源可回溯）</span></h2>
           <div class="row"><input id="ev-search" placeholder="语义检索证据，如：裁剪系数 稳定性" /><button id="btn-ev-search" class="ghost">检索</button></div>
           <div id="ev-search-hits" class="list"></div>
@@ -182,6 +206,6 @@
   </div>
 </div>
 
-<script src="app.js?v=9"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

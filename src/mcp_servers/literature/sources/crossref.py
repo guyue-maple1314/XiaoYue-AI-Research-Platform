@@ -67,8 +67,12 @@ async def search_crossref(
     year_from: int | None = None,
     year_to: int | None = None,
     rows: int = 10,
+    mailto: str = "",
 ) -> list[LiteraturePaper]:
     params: dict[str, object] = {"query": query, "rows": rows, "select": "DOI,title,author,issued,created,published-print,published-online,container-title,abstract,URL,is-referenced-by-count,type"}
+    if mailto:
+        # polite pool：不带 mailto 的匿名请求会被 Crossref 限流 429
+        params["mailto"] = mailto
     filters = []
     if year_from is not None:
         filters.append(f"from-pub-date:{year_from}")

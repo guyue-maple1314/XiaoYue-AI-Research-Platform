@@ -22,6 +22,7 @@ TOOL_NAMES = (
     "set_tag",
     "set_reading_status",
     "build_bibtex",
+    "import_bibliography",
 )
 
 
@@ -29,7 +30,7 @@ def create_server(service: LiteratureService) -> MCPServer:
     mcp = MCPServer(
         name="robo-literature",
         version="0.1.0",
-        description="晓悦 XiaoYue 文献检索 MCP：arXiv/Semantic Scholar/Crossref 检索、开放 PDF 归档、本地文献库与 BibTeX。",
+        description="晓悦 XiaoYue 文献检索 MCP：OpenAlex/arXiv/Semantic Scholar/Crossref 检索、开放 PDF 归档、本地文献库、题录导入与 BibTeX。",
     )
 
     @mcp.tool()
@@ -133,6 +134,14 @@ def create_server(service: LiteratureService) -> MCPServer:
     def build_bibtex(paper_ids: list[str]) -> str:
         """按库中规范 ID 列表生成去重 citekey 的 BibTeX。"""
         return service.build_bibtex(paper_ids)
+
+    @mcp.tool()
+    def import_bibliography(text: str) -> dict:
+        """导入题录文本并入库：支持知网/EndNote/RefWorks/NoteExpress 导出的 RIS，以及 BibTeX。
+
+        自动识别格式，返回 {format, imported, papers}。
+        """
+        return service.import_records(text)
 
     return mcp
 

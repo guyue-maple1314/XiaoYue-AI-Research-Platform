@@ -45,6 +45,12 @@ class DecisionIn(BaseModel):
     apply_to_revisions: bool = False
 
 
+class LibraryImportIn(BaseModel):
+    """题录导入请求体（RIS / BibTeX 纯文本）。"""
+
+    text: str = ""
+
+
 # ---------------------------------------------------------------- SSE 生成器
 
 
@@ -182,6 +188,10 @@ def create_app(
             sync_task.cancel()
             with contextlib.suppress(BaseException):
                 await sync_task
+            lit = getattr(app.state, "literature_service", None)
+            if lit is not None:
+                with contextlib.suppress(BaseException):
+                    await lit.aclose()
             if owned:
                 await app.state.runner.close()
                 memory.close()
@@ -196,6 +206,7 @@ def create_app(
     app.state.runner = runner
     app.state.bus = bus
     app.state.memory = memory
+    app.state.literature_service = None
 
     async def auth(request: Request) -> None:
         if not requires_auth:
@@ -213,6 +224,15 @@ def create_app(
         if r is None:  # pragma: no cover - lifespan 之后不会为空
             raise HTTPException(status_code=503, detail="runner not ready")
         return r
+
+    def get_literature() -> Any:  # noqa: ANN401 - 按需创建并复用单例，避免每请求泄漏连接
+        svc = getattr(app.state, "literature_service", None)
+        if svc is None:
+            from mcp_servers.literature.service import LiteratureService
+
+            svc = LiteratureService(s)
+            app.state.literature_service = svc
+        return svc
 
     # ------------------------------------------------------------ 基础
     @app.get("/api/health")
@@ -485,6 +505,29 @@ def create_app(
     ) -> dict[str, Any]:
         await auth(request)
         return {"hits": app.state.memory.search_evidence(thread_id, q, k=k)}
+
+    # ------------------------------------------------------------ 文献库 / 题录导入
+    @app.get("/api/library")
+    async def list_library(
+        request: Request,
+        keyword: str = "",
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict[str, Any]:
+        """浏览本地文献库（含检索入库与题录导入的文献）。"""
+        await auth(request)
+        papers = get_literature().list_library(keyword=keyword, limit=limit)
+        return {"papers": [p.model_dump() for p in papers], "n": len(papers)}
+
+    @app.post("/api/library/import")
+    async def import_library(payload: LibraryImportIn, request: Request) -> dict[str, Any]:
+        """导入知网/EndNote/RefWorks/NoteExpress 导出的 RIS 或 BibTeX 题录。"""
+        await auth(request)
+        if not (payload.text or "").strip():
+            raise HTTPException(status_code=400, detail="题录内容为空，请粘贴 RIS 或 BibTeX 文本")
+        try:
+            return get_literature().import_records(payload.text)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     # ------------------------------------------------------------ 可观测
     @app.get("/api/traces")

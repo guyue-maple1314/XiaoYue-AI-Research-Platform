@@ -8,6 +8,8 @@ from typing import Any
 import httpx
 
 _RETRY_STATUS = {429, 500, 502, 503, 504}
+#: 无 Key 的 Semantic Scholar 429 是共享池限流，重试无意义（只会白等 1.5s+）
+_NO_429_RETRY_HOSTS = ("semanticscholar.org",)
 
 
 class LiteratureHTTPClient:
@@ -65,9 +67,13 @@ class LiteratureHTTPClient:
         headers: dict[str, str] | None,
     ) -> httpx.Response:
         last_exc: Exception | None = None
+        skip_429_retry = any(host in url for host in _NO_429_RETRY_HOSTS)
         for attempt in range(1, self.max_attempts + 1):
             try:
                 resp = await self.client.get(url, params=params, headers=headers)
+                if resp.status_code == 429 and skip_429_retry:
+                    # 该主机的 429 直接交给上层做友好降级，避免 1.5s 无谓退避
+                    resp.raise_for_status()
                 if resp.status_code in _RETRY_STATUS and attempt < self.max_attempts:
                     await asyncio.sleep(1.5 * attempt)
                     continue

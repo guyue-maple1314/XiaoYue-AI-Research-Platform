@@ -96,6 +96,33 @@ def _parse_queries(text: str, fallback: str) -> list[str]:
         return [fallback]
 
 
+#: 研究问题里对本地库检索无意义的停用词
+_KEYWORD_STOPWORDS = {
+    "的", "了", "是", "以及", "如何", "研究", "分析", "关于", "基于", "是否", "能否",
+    "在", "和", "与", "或", "对", "中", "上", "有", "为", "the", "and", "for", "how",
+    "what", "with", "does", "can",
+}
+
+
+def _question_keywords(question: str, limit: int = 6) -> list[str]:
+    """从研究问题里抽取用于本地库检索的关键词（英文词 + 中文双字片段，过滤停用词）。"""
+    text = question or ""
+    tokens: list[str] = re.findall(r"[A-Za-z][A-Za-z\-]+|[\u4e00-\u9fff]{2,}", text)
+    keywords: list[str] = []
+    for token in tokens:
+        candidates = [token]
+        if re.fullmatch(r"[\u4e00-\u9fff]+", token) and len(token) > 2:
+            # 中文长串切成双字片段，避免整句 LIKE 匹配不到任何导入题录
+            candidates = [token[i:i + 2] for i in range(0, len(token) - 1, 2)]
+        for cand in candidates:
+            if cand.lower() in _KEYWORD_STOPWORDS or cand in keywords:
+                continue
+            keywords.append(cand)
+            if len(keywords) >= limit:
+                return keywords
+    return keywords
+
+
 def _extract_rigor(analysis: AnalysisResult | None) -> dict[str, Any] | None:
     """从分析结果中取严谨性报告（analyze 节点写入的 name=rigor 条目）。"""
     if analysis is None:
@@ -288,6 +315,28 @@ class RealNodes:
             for p in found:
                 merged.setdefault(p.paper_id, p)
 
+        # 本地库消费：用户导入的题录（如知网 RIS/BibTeX）也要进入本轮候选
+        local_added = 0
+        for kw in _question_keywords(question):
+            try:
+                local = lit.list_library(keyword=kw, limit=20)
+            except Exception as exc:  # noqa: BLE001 - 本地库异常不得影响主流程
+                self.runtime.tool_activity(
+                    RoleName.SEARCHER, "list_library", phase="search",
+                    detail={"keyword": kw},
+                    result_summary=f"本地库查询失败：{exc}", is_error=True,
+                )
+                continue
+            for lp in local:
+                if lp.paper_id not in merged:
+                    merged[lp.paper_id] = lp
+                    local_added += 1
+        if local_added:
+            self.runtime.tool_activity(
+                RoleName.SEARCHER, "list_library", phase="search",
+                result_summary=f"本地文献库并入候选 {local_added} 篇",
+            )
+
         # 候选池排序：有开放 PDF 链接（arXiv/S2 openAccessPdf）的优先，避免选中仅 DOI 的论文
         candidates = sorted(
             merged.values(),
@@ -335,13 +384,16 @@ class RealNodes:
                 )
 
         # 无 PDF 但有摘要的候选（最多 2 条）：留作精读降级素材
-        for lp in candidates:
+        # 用户显式导入的题录（知网等，source 以 import: 开头）优先占位，否则导入的文献永远排不上
+        abstract_pool = sorted(
+            (lp for lp in candidates
+             if lp.paper_id not in downloaded_ids and (lp.abstract or "").strip()),
+            key=lambda p: 0 if str(p.source).startswith("import:") else 1,
+        )
+        for lp in abstract_pool:
             if len(papers) >= self.max_papers + 2:
                 break
-            if lp.paper_id in downloaded_ids:
-                continue
-            if (lp.abstract or "").strip():
-                papers.append(literature_to_state_paper(lp, None))
+            papers.append(literature_to_state_paper(lp, None))
 
         self.runtime.tool_activity(
             RoleName.SEARCHER, "search_all", phase="search",

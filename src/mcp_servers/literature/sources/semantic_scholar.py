@@ -1,14 +1,21 @@
-"""Semantic Scholar Graph API（https://api.semanticscholar.org/graph/v1）。"""
+"""Semantic Scholar Graph API（https://api.semanticscholar.org/graph/v1）。
+
+无 API Key 时该端点极容易 429（共享池限流），这里把 429 改写成明确提示，
+并让上层（search_all）快速失败，不拖慢其它源。
+"""
 
 from __future__ import annotations
 
 from typing import Any
+
+import httpx
 
 from mcp_servers.literature.http import LiteratureHTTPClient
 from mcp_servers.literature.schemas import LiteraturePaper
 
 S2_SEARCH = "https://api.semanticscholar.org/graph/v1/paper/search"
 S2_FIELDS = "title,authors,year,abstract,externalIds,url,openAccessPdf,venue,citationCount"
+S2_RATE_LIMIT_HINT = "Semantic Scholar 已限流（HTTP 429），请配置 SEMANTIC_SCHOLAR_API_KEY（免费申请）以提升配额"
 
 
 def parse_s2(payload: dict[str, Any]) -> list[LiteraturePaper]:
@@ -53,7 +60,12 @@ async def search_semantic_scholar(
     if year_parts:
         params["year"] = "-".join(year_parts) if len(year_parts) == 2 else f"{year_from}-"
     headers = {"x-api-key": api_key} if api_key else None
-    payload = await client.get_json(S2_SEARCH, params=params, headers=headers)
+    try:
+        payload = await client.get_json(S2_SEARCH, params=params, headers=headers)
+    except httpx.HTTPStatusError as exc:
+        if exc.response is not None and exc.response.status_code == 429:
+            raise RuntimeError(S2_RATE_LIMIT_HINT) from exc
+        raise
     papers = parse_s2(payload)
     if min_citations is not None:
         papers = [p for p in papers if (p.citation_count or 0) >= min_citations]
