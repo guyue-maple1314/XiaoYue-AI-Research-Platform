@@ -85,6 +85,7 @@ async function init() {
   await loadProjects();
   const tid = qs.get('project') || S.tid;
   if (tid) await selectProject(tid);
+  else $('#btn-delete').classList.add('hidden');  // 未选中项目时「删除项目」无意义
   if (qs.get('view')) switchView(qs.get('view'));
   if (!NOSTREAM) {
     setInterval(() => {
@@ -102,7 +103,7 @@ function bindUI() {
     const btn = e.target.closest('.tab');
     if (btn) switchView(btn.dataset.view);
   });
-  $('#btn-new').onclick = () => switchView('home');
+  $('#btn-new').onclick = () => startNewResearch();
   $('#btn-delete').onclick = () => deleteProject();
   $('#btn-refresh').onclick = () => { refreshDetail().catch((e) => toast('刷新失败', esc(e.message))); };
   $('#btn-theme').onclick = () => {
@@ -252,10 +253,72 @@ async function deleteProject(tid) {
     localStorage.removeItem('robo_tid');
     $('#proj-title').textContent = '研究工作台';
     $('#proj-meta').textContent = '选择左侧项目，或新建一个研究';
+    $('#btn-delete').classList.add('hidden');
     switchView('home');
   }
   toast('已删除', `项目 ${tid} 已删除。`);
   await loadProjects();
+}
+
+/* 新建研究：必须是「新开一页」，而不是停留在当前项目（如「岸电」）里 */
+function startNewResearch() {
+  if (!S.tid) {
+    // 本来就没选项目：只切到新建页并把光标放到输入框
+    switchView('home');
+    const box = $('#new-question');
+    if (box) box.focus();
+    return;
+  }
+  if (S.es) { S.es.close(); S.es = null; }
+  S.tid = '';
+  S.detail = null;
+  S.events = [];
+  S.shownInterruptKey = '';
+  S.decidePending = false;
+  S.livePhase = '';
+  localStorage.removeItem('robo_tid');
+  // 地址栏里的 project 参数也要清掉，刷新后不会又跳回原项目
+  const url = new URL(location.href);
+  url.searchParams.delete('project');
+  history.replaceState({}, '', url);
+  $$('.proj-item').forEach((el) => el.classList.remove('active'));
+  $('#proj-title').textContent = '新建研究项目';
+  $('#proj-meta').textContent = '填写研究问题即可启动；左侧可随时切回已有项目';
+  const wb = $('#worker-badge');
+  wb.textContent = '';
+  wb.classList.add('hidden');
+  $('#btn-delete').classList.add('hidden');
+  $('#modal').classList.add('hidden');
+  resetViews();
+  switchView('home');
+  const q = $('#new-question');
+  if (q) q.focus();
+}
+
+/* 清空所有视图里的旧项目内容，避免新建页里还残留上一个项目的数据 */
+function resetViews() {
+  const put = (sel, html) => { const el = $(sel); if (el) el.innerHTML = html; };
+  put('#home-summary', '<div class="empty">尚未选择项目</div>');
+  put('#home-pending', '<div class="empty">—</div>');
+  put('#timeline', '');
+  $('#board-phase').textContent = '';
+  put('#board-metrics', '<div class="empty">尚未选择项目</div>');
+  put('#board-pending', '');
+  $('#board-approval').classList.add('hidden');
+  const brief = $('#board-brief');
+  if (brief) brief.textContent = '';
+  put('#stream', '<div class="empty">尚未选择项目。</div>');
+  const dsl = $('#exp-dsl');
+  if (dsl) dsl.textContent = '';
+  put('#runs-table', '');
+  put('#papers', '<div class="empty">尚未选择项目</div>');
+  put('#evidences', '');
+  put('#ev-search-hits', '');
+  put('#report-body', '<div class="empty">尚未选择项目</div>');
+  const exp = $('#export-result');
+  if (exp) exp.textContent = '';
+  put('#trace-summary', '');
+  put('#trace-table', '');
 }
 
 /* ---------------------------------------------------------------- SSE */
@@ -319,6 +382,7 @@ async function refreshDetail() {
 
 function renderHeader(d) {
   const p = d.project || {};
+  $('#btn-delete').classList.remove('hidden');
   $('#proj-title').textContent = p.title || d.thread_id;
   $('#proj-meta').textContent = [p.question, `${d.state.papers ? d.state.papers.length : 0} 篇文献`, `${d.state.evidences ? d.state.evidences.length : 0} 条证据`, `${d.state.runs ? d.state.runs.length : 0} 个 run`].filter(Boolean).join(' · ');
   const wb = $('#worker-badge');
