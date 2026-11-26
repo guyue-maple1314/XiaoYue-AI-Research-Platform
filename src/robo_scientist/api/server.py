@@ -12,7 +12,7 @@ def main() -> None:
     settings = get_settings()
     app = create_app(settings=settings)
     print(
-        f"RoboScientist API → http://{settings.robo_api_host}:{settings.robo_api_port}"
+        f"晓悦 XiaoYue API → http://{settings.robo_api_host}:{settings.robo_api_port}"
         f"（工作台 http://127.0.0.1:{settings.robo_api_port}/）"
     )
     uvicorn.run(app, host=settings.robo_api_host, port=settings.robo_api_port)

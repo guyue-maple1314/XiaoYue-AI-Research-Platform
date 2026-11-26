@@ -1,6 +1,7 @@
-# RoboScientist 研究工作台（T16，W4 启动）
+# 晓悦 XiaoYue 工作台（零构建静态 SPA）
 
-Next.js 14 (App Router) + TypeScript + Tailwind CSS + shadcn/ui + React Flow + ECharts。
+原生 HTML/CSS/JS（`index.html` + `app.js` + `styles.css`），由 FastAPI 直接托管在根路径，
+无需 Node 构建。修改后刷新浏览器即可；静态资源带 `?v=` 版本号用于破缓存。
 
 ## P0 视图
 

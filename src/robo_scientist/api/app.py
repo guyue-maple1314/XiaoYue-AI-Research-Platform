@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sqlite3
 from collections.abc import AsyncIterator
@@ -143,6 +144,26 @@ def create_app(
             memory=memory,
         )
 
+    async def _sync_project_states(r: ResearchRunner, mem: ResearchMemory) -> None:
+        """进程重启后把 checkpoint 里的阶段补写回记忆库。
+
+        运行中被 kill 的项目只在 checkpoint 里有最新状态，记忆库停在旧阶段
+        （例如 queued），会导致列表阶段陈旧、子资源 404。
+        """
+        for p in mem.list_projects(limit=200):
+            if p.get("phase") == "completed":
+                continue
+            try:
+                snap = await r.snapshot(p["thread_id"])
+            except Exception:  # noqa: BLE001 - 单个项目失败不影响其它
+                continue
+            st = snap.get("state") or {}
+            if st:
+                try:
+                    mem.save_state(p["thread_id"], st, phase=snap.get("phase"))
+                except Exception:  # noqa: BLE001
+                    continue
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         owned = app.state.runner is None
@@ -153,18 +174,22 @@ def create_app(
         from robo_scientist.api.worker import ProjectWorker
 
         app.state.worker = ProjectWorker(app.state.runner, bus=bus).start()
+        sync_task = asyncio.create_task(_sync_project_states(app.state.runner, memory))
         try:
             yield
         finally:
             await app.state.worker.stop()
+            sync_task.cancel()
+            with contextlib.suppress(BaseException):
+                await sync_task
             if owned:
                 await app.state.runner.close()
                 memory.close()
 
     app = FastAPI(
-        title="知机 RoboScientist API",
+        title="晓悦 XiaoYue API",
         version="0.1.0",
-        description="AI4S 科研智能体后端：项目/审批/事件流/可观测",
+        description="AI 科研系统平台后端：项目 / 审批 / 事件流 / 可观测",
         lifespan=lifespan,
     )
     app.state.settings = s
@@ -284,6 +309,42 @@ def create_app(
             "resume_brief": mem.resume_brief(thread_id) if state else "",
         }
 
+    @app.delete("/api/projects/{thread_id}")
+    async def delete_project(thread_id: str, request: Request) -> dict[str, Any]:
+        """删除项目：清空记忆库全部数据 + LangGraph checkpoint；运行中的项目拒绝删除。"""
+        await auth(request)
+        worker = getattr(app.state, "worker", None)
+        if worker and worker.status_of(thread_id) in ("queued", "running"):
+            raise HTTPException(
+                status_code=409, detail="项目仍在执行，请等它结束（或重启服务）后再删除"
+            )
+        mem: ResearchMemory = app.state.memory
+        r = app.state.runner
+        exists = mem.get_project(thread_id) is not None
+        if not exists and r is not None:
+            try:
+                snap = await r.snapshot(thread_id)
+            except Exception:  # noqa: BLE001 - checkpoint 损坏时按不存在处理
+                snap = {}
+            exists = bool(snap.get("state") or snap.get("next"))
+        if not exists:
+            raise HTTPException(status_code=404, detail="project not found")
+        deleted = mem.delete_project(thread_id)
+        checkpoint_removed = False
+        if r is not None:
+            try:
+                checkpoint_removed = await r.delete_thread(thread_id)
+            except Exception:  # noqa: BLE001 - checkpoint 清理失败不阻塞删除
+                checkpoint_removed = False
+        if worker:
+            worker.forget(thread_id)
+        return {
+            "thread_id": thread_id,
+            "status": "deleted",
+            "deleted": deleted,
+            "checkpoint_removed": checkpoint_removed,
+        }
+
     @app.post("/api/projects/{thread_id}/decide", status_code=202)
     async def decide(
         thread_id: str, payload: DecisionIn, request: Request
@@ -302,15 +363,58 @@ def create_app(
     @app.post("/api/projects/{thread_id}/resume", status_code=202)
     async def resume(thread_id: str, request: Request) -> dict[str, Any]:
         await auth(request)
+        mem: ResearchMemory = app.state.memory
+        r = get_runner(request)
+        try:
+            snap = await r.snapshot(thread_id)
+        except Exception:  # noqa: BLE001 - 无 checkpoint 按未开始处理
+            snap = {}
+        if not (snap.get("state") or snap.get("next")):
+            # 孤儿项目（例如排队期间进程被重启，从未真正开始）：
+            # LangGraph 没有 checkpoint，直接 resume 会抛 EmptyInputError，
+            # 这里按原始问题重新发起，让「继续执行」按钮真正可用。
+            project = mem.get_project(thread_id)
+            if not project:
+                raise HTTPException(status_code=404, detail="project not found")
+            question = str(project.get("question") or "").strip()
+            if not question:
+                raise HTTPException(status_code=409, detail="项目缺少研究问题，无法续跑")
+            app.state.worker.submit({
+                "thread_id": thread_id,
+                "action": "start",
+                "question": question,
+                "title": project.get("title") or None,
+                "scenario": project.get("scenario") or "rl",
+            })
+            return {"thread_id": thread_id, "status": "restarted", "note": "项目从未开始，已重新发起"}
         app.state.worker.submit({"thread_id": thread_id, "action": "resume"})
         return {"thread_id": thread_id, "status": "queued"}
 
     # ------------------------------------------------------------ 子资源
-    def _state_or_404(thread_id: str) -> dict[str, Any]:
-        state = app.state.memory.load_state(thread_id)
-        if not state:
+    async def _state_or_404(thread_id: str) -> dict[str, Any]:
+        """取项目状态：优先长记忆快照，缺失时回落到 LangGraph checkpoint。
+
+        运行中被 kill 的项目可能只在 checkpoint 里存在状态（尚未落库），
+        此前会导致 /runs、/evidences、/report、/export 全部 404，与详情页表现不一致。
+        """
+        mem: ResearchMemory = app.state.memory
+        state = mem.load_state(thread_id)
+        if state:
+            return state
+        runner = app.state.runner
+        if runner is not None:
+            try:
+                snap = await runner.snapshot(thread_id)
+            except Exception:  # noqa: BLE001 - checkpoint 损坏时按无状态处理
+                snap = {}
+            state = snap.get("state") or {}
+            if state:
+                # 顺手补写记忆库，让列表/子资源与详情页保持一致
+                mem.save_state(thread_id, state, phase=snap.get("phase"))
+                return state
+        if not mem.get_project(thread_id):
             raise HTTPException(status_code=404, detail="project not found")
-        return state
+        return {}
 
     @app.get("/api/projects/{thread_id}/events")
     async def project_events(thread_id: str, request: Request) -> Any:
@@ -327,13 +431,13 @@ def create_app(
     @app.get("/api/projects/{thread_id}/runs")
     async def project_runs(thread_id: str, request: Request) -> dict[str, Any]:
         await auth(request)
-        runs = _state_or_404(thread_id).get("runs") or []
+        runs = (await _state_or_404(thread_id)).get("runs") or []
         return {"runs": runs, "n": len(runs)}
 
     @app.get("/api/projects/{thread_id}/evidences")
     async def project_evidences(thread_id: str, request: Request) -> dict[str, Any]:
         await auth(request)
-        state = _state_or_404(thread_id)
+        state = await _state_or_404(thread_id)
         return {
             "evidences": state.get("evidences") or [],
             "papers": state.get("papers") or [],
@@ -342,18 +446,22 @@ def create_app(
     @app.get("/api/projects/{thread_id}/report", response_class=PlainTextResponse)
     async def project_report(thread_id: str, request: Request) -> PlainTextResponse:
         await auth(request)
-        md = (_state_or_404(thread_id).get("report") or {}).get("markdown") or ""
+        md = ((await _state_or_404(thread_id)).get("report") or {}).get("markdown") or ""
         return PlainTextResponse(md, media_type="text/markdown; charset=utf-8")
 
     @app.get("/api/projects/{thread_id}/brief", response_class=PlainTextResponse)
     async def project_brief(thread_id: str, request: Request) -> PlainTextResponse:
         await auth(request)
+        if not app.state.memory.get_project(thread_id):
+            raise HTTPException(status_code=404, detail="project not found")
         return PlainTextResponse(app.state.memory.resume_brief(thread_id))
 
     @app.post("/api/projects/{thread_id}/export")
     async def project_export(thread_id: str, request: Request) -> dict[str, Any]:
         await auth(request)
-        state = _state_or_404(thread_id)
+        state = await _state_or_404(thread_id)
+        if not state:
+            raise HTTPException(status_code=409, detail="项目尚未产生研究状态，暂无可导出内容")
         from robo_scientist.reporting import export_repro_bundle
 
         figures = [

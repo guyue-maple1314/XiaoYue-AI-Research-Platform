@@ -71,3 +71,10 @@ models/
 # ===== 提交产物 / 临时分享包（可由 scripts/ 重新生成）=====
 submission/
 .trae-html-share-packages/
+
+# ===== 本地临时产物（PPT 生成中间件 / 截图 / 答辩稿，不入库）=====
+.tmp_ppt/
+.screenshots/
+docs/figures/
+docs/*.pptx
+docs/~$*

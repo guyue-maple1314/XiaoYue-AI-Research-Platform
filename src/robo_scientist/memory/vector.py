@@ -66,6 +66,8 @@ class VectorIndex(Protocol):
 
     def count(self, collection: str) -> int: ...
 
+    def delete(self, collection: str) -> int: ...
+
 
 class NumpyVectorIndex:
     """SQLite 持久化的余弦相似检索（默认后端；零新依赖）。"""
@@ -126,6 +128,12 @@ class NumpyVectorIndex:
         ).fetchone()
         return int(row[0]) if row else 0
 
+    def delete(self, collection: str) -> int:
+        """删除某个集合（项目删除时清理向量）。"""
+        cur = self.conn.execute("DELETE FROM vectors WHERE collection = ?", (collection,))
+        self.conn.commit()
+        return int(cur.rowcount or 0)
+
     def close(self) -> None:
         self.conn.close()
 
@@ -177,6 +185,12 @@ class ChromaVectorIndex:
 
     def count(self, collection: str) -> int:
         return int(self._col(collection).count())
+
+    def delete(self, collection: str) -> int:
+        n = self.count(collection)
+        self.client.delete_collection(collection)
+        self._collections.pop(collection, None)
+        return n
 
 
 def get_vector_index(path: str | Path, kind: str = "numpy") -> VectorIndex:

@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "robo-scientist"
 version = "0.1.0"
-description = "知机 RoboScientist — 基于书生大模型的具身智能/机器人学科自主科研智能体"
+description = "晓悦 XiaoYue — 基于书生大模型的 AI 科研系统平台（七角色 AI 科研小队，真跑实验、三可闭环）"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
-authors = [{ name = "RoboScientist Team" }]
-keywords = ["AI4S", "agent", "internlm", "MCP", "A2A", "robotics", "reinforcement-learning"]
+authors = [{ name = "XiaoYue Team" }]
+keywords = ["AI4S", "ai-scientist", "agent", "internlm", "MCP", "A2A", "robotics", "reinforcement-learning"]
 
 dependencies = [
     # --- 核心基础 ---

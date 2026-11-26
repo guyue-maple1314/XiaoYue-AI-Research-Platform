@@ -268,6 +268,22 @@ class ResearchMemory:
         ).fetchone()
         return dict(row) if row else None
 
+    def delete_project(self, thread_id: str) -> dict[str, int]:
+        """物理删除项目的全部记忆数据：项目行、快照、文献/证据/假设/实验、决策日志、向量。"""
+        counts: dict[str, int] = {}
+        for table in (
+            "state_snapshots", "decisions", "papers", "evidences",
+            "claim_sources", "hypotheses", "runs", "projects",
+        ):
+            cur = self.conn.execute(f"DELETE FROM {table} WHERE thread_id = ?", (thread_id,))
+            counts[table] = int(cur.rowcount or 0)
+        self.conn.commit()
+        try:
+            self.vectors.delete(thread_id)
+        except Exception:  # noqa: BLE001 - 可选向量后端不支持删除时忽略
+            pass
+        return counts
+
     def snapshot_versions(self, thread_id: str) -> list[dict[str, Any]]:
         rows = self.conn.execute(
             "SELECT version, phase, ts FROM state_snapshots WHERE thread_id = ?"

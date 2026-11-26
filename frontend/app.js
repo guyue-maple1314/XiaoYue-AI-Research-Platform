@@ -1,4 +1,4 @@
-/* 知机 RoboScientist 研究工作台（T16）：零构建依赖 SPA。 */
+/* 晓悦 XiaoYue 工作台：零构建依赖 SPA。 */
 'use strict';
 
 const PHASES = ['intake','search','read','hypothesize','plan','approve','execute','analyze','review','write','archive'];
@@ -103,6 +103,7 @@ function bindUI() {
     if (btn) switchView(btn.dataset.view);
   });
   $('#btn-new').onclick = () => switchView('home');
+  $('#btn-delete').onclick = () => deleteProject();
   $('#btn-refresh').onclick = () => { refreshDetail().catch((e) => toast('刷新失败', esc(e.message))); };
   $('#btn-theme').onclick = () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -125,6 +126,7 @@ function switchView(name) {
   $$('.tab').forEach((b) => b.classList.toggle('active', b.dataset.view === name));
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${name}`));
   if (name === 'experiment') renderExperiment();
+  if (name === 'stream') renderStream();
   if (name === 'usage') renderUsage();
   if (name === 'graph' && S.detail) { S.graphLoaded = false; renderGraph(S.detail); }
 }
@@ -147,9 +149,16 @@ async function loadProjects() {
       return `<div class="proj-item ${p.thread_id === S.tid ? 'active' : ''}" data-tid="${esc(p.thread_id)}">
         <div class="t">${esc(p.title || p.thread_id)}</div>
         <div class="m"><span>${esc(p.thread_id)}</span><span class="badge ${cls}">${esc(st)}</span></div>
+        <button class="proj-del" data-tid="${esc(p.thread_id)}" title="删除该项目">✕</button>
       </div>`;
     }).join('');
     list.onclick = (e) => {
+      const del = e.target.closest('.proj-del');
+      if (del) {
+        e.stopPropagation();
+        deleteProject(del.dataset.tid);
+        return;
+      }
       const item = e.target.closest('.proj-item');
       if (item) selectProject(item.dataset.tid);
     };
@@ -197,13 +206,66 @@ async function selectProject(tid) {
   await loadProjects();
 }
 
+/* 方案规模：从详情里的 plan.dsl_json 读出「臂 × 种子 × 轮 = run 数、单 run 步数」 */
+function planScale(detail) {
+  try {
+    const raw = (((detail || {}).state || {}).plan || {}).dsl_json;
+    if (!raw) return '';
+    const dsl = JSON.parse(raw);
+    const arms = (dsl.arms || []).length || 1;
+    const seeds = (dsl.seeds || []).length || 1;
+    const reps = Math.max(1, Number(dsl.n_repeats || 1));
+    const steps = Math.max(
+      Number((dsl.budget || {}).total_timesteps || 0),
+      ...(dsl.arms || []).map((a) => Number((a.parameters || {}).total_timesteps || 0))
+    );
+    return `${arms} 臂 × ${seeds} 种子 × ${reps} 轮 = ${arms * seeds * reps} 个 run，单 run ${steps} 步`;
+  } catch (e) {
+    return '';
+  }
+}
+
+/* 删除项目：清空记忆库与 checkpoint，前端同步清空当前选中 */
+async function deleteProject(tid) {
+  tid = tid || S.tid;
+  if (!tid) { toast('未选择项目', '请先在左侧选择一个项目，再点「删除项目」。'); return; }
+  const same = S.tid === tid;
+  const title = same ? (((S.detail || {}).project || {}).title || '') : '';
+  const label = title ? `「${title}」(${tid})` : tid;
+  const ok = window.confirm(
+    `确定删除项目 ${label}？\n\n将清空该项目的会话状态、文献与证据、实验记录，删除后无法恢复。`
+  );
+  if (!ok) return;
+  try {
+    await api(`/api/projects/${encodeURIComponent(tid)}`, {method: 'DELETE'});
+  } catch (e) {
+    toast('删除失败', esc(e.message));
+    return;
+  }
+  if (same) {
+    if (S.es) { S.es.close(); S.es = null; }
+    S.tid = '';
+    S.detail = null;
+    S.events = [];
+    S.shownInterruptKey = '';
+    S.livePhase = '';
+    localStorage.removeItem('robo_tid');
+    $('#proj-title').textContent = '研究工作台';
+    $('#proj-meta').textContent = '选择左侧项目，或新建一个研究';
+    switchView('home');
+  }
+  toast('已删除', `项目 ${tid} 已删除。`);
+  await loadProjects();
+}
+
 /* ---------------------------------------------------------------- SSE */
 
 function connectSSE() {
   if (S.es) { S.es.close(); S.es = null; }
-  if (!S.tid || NOSTREAM) return;
+  if (!S.tid) return;
   S.events = [];
-  renderStream();
+  renderStream();          // 先渲染空态：刷新/静态预览时面板不会整片空白
+  if (NOSTREAM) return;
   const q = S.token ? `?token=${encodeURIComponent(S.token)}` : '';
   const es = new EventSource(`/api/projects/${encodeURIComponent(S.tid)}/events${q}`);
   const types = ['phase_transition','agent_message','tool_call','tool_result','approval_request','approval_result','hitl','run_metric','error'];
@@ -428,7 +490,11 @@ async function decide(decision) {
 
 async function resumeProject() {
   if (!S.tid) return;
-  if (!window.confirm('将从断点继续执行，可能消耗较多模型额度与算力。确定继续？')) return;
+  const scale = planScale(S.detail);
+  const msg = scale
+    ? `将从断点继续执行。\n当前方案规模：${scale}，可能消耗大量算力与时间。\n确定继续？`
+    : '将从断点继续执行，可能消耗较多模型额度与算力。确定继续？';
+  if (!window.confirm(msg)) return;
   try {
     await api(`/api/projects/${encodeURIComponent(S.tid)}/resume`, {method: 'POST'});
     toast('已继续执行', '后台已从断点继续，请观察研究看板。');
@@ -442,6 +508,8 @@ async function resumeProject() {
 
 function appendMessage(type, e) {
   const box = $('#stream');
+  const placeholder = box.querySelector('.empty');
+  if (placeholder) placeholder.remove();  // 有真实事件时撤掉「暂无实时事件」空态
   const role = (e.data && e.data.role) || '';
   const cls = type === 'phase_transition' ? 'phase' : type === 'error' ? 'error' : (type.startsWith('tool') ? 'tool' : '');
   const who = role ? (ROLE_CN[role] || role) : (type === 'phase_transition' ? '流程' : type);
@@ -458,7 +526,13 @@ function appendMessage(type, e) {
 }
 
 function renderStream() {
-  $('#stream').innerHTML = '';
+  const box = $('#stream');
+  box.innerHTML = '';
+  if (!S.events.length) {
+    // 空态提示：事件只在页面打开后实时推送，刷新后历史不回放，避免整片空白让人以为坏了
+    box.innerHTML = `<div class="empty">暂无实时事件。${NOSTREAM ? '当前为静态预览模式（nostream=1）。' : '页面打开后产生的新事件会实时出现在这里；'}历史过程请看「研究看板」或「用量与追踪」。</div>`;
+    return;
+  }
   S.events.forEach((e) => appendMessage(e.type, e));
 }
 
@@ -471,12 +545,13 @@ async function renderExperiment() {
   const plan = s.plan || {};
   $('#exp-dsl').textContent = plan.dsl_json || '（无实验方案）';
   const runs = s.runs || [];
-  $('#runs-table').innerHTML = `<thead><tr><th>运行</th><th>种子</th><th>状态</th><th>mean_return</th><th>success_rate</th><th>产物</th></tr></thead><tbody>` +
-    runs.map((r) => `<tr><td>${esc(r.id)}</td><td>${esc(r.seed)}</td><td>${r.status === 'success' ? '✅' : '❌'} ${esc(r.status)}</td>
+  $('#runs-table').innerHTML = `<thead><tr><th>轮次</th><th>运行</th><th>种子</th><th>状态</th><th>mean_return</th><th>success_rate</th><th>产物</th></tr></thead><tbody>` +
+    runs.map((r) => `<tr><td>R${Number(r.revision || 0) + 1}</td><td>${esc(r.id)}</td><td>${esc(r.seed)}</td><td>${r.status === 'success' ? '✅' : '❌'} ${esc(r.status)}</td>
       <td>${fmt(r.metrics && r.metrics.mean_return)}</td><td>${fmt(r.metrics && r.metrics.success_rate)}</td>
       <td>${(r.artifacts || []).filter(a => a.endsWith('curves.csv')).map(a => `<a href="${artifactUrl(a)}" target="_blank">曲线</a>`).join(' ') || '—'}</td></tr>`).join('') +
     '</tbody>';
-  const key = JSON.stringify(runs.map((r) => [r.id, r.status]));
+  // 多轮修订会重跑同名 run，用「轮次+状态」做缓存键，避免第二轮的曲线不再重绘
+  const key = JSON.stringify(runs.map((r) => [r.id, r.revision, r.status]));
   if (key !== lastExperimentKey) { lastExperimentKey = key; await drawCurves(runs); }
 }
 

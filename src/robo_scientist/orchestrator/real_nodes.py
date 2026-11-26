@@ -471,6 +471,19 @@ class RealNodes:
                 updates["budget"] = dsl.budget.model_copy(
                     update={"total_timesteps": self.demo_timesteps}
                 )
+                # 各臂参数里的 total_timesteps 也同步改写，否则审批卡展示的仍是原始
+                # 20 万步，与实际执行规模（演示预算）不一致，容易误导审批人。
+                updates["arms"] = [
+                    arm.model_copy(
+                        update={
+                            "parameters": {
+                                **(arm.parameters or {}),
+                                "total_timesteps": self.demo_timesteps,
+                            }
+                        }
+                    )
+                    for arm in dsl.arms
+                ]
                 notes.append(f"每 run 步数覆盖为 {self.demo_timesteps}")
             dsl = dsl.model_copy(update=updates)
             planned = len(dsl.arms) * len(dsl.seeds)
@@ -505,6 +518,30 @@ class RealNodes:
         }
 
     # ------------------------------------------------------------ execute（实验工程师 / A2A）
+    def _guard_scale(self, dsl: ExperimentDSL, overrides: dict[str, Any]) -> None:
+        """安全护栏：拒绝超大规模方案，避免一次点击把机器跑满。
+
+        历史项目里存在 4 臂 × 11 种子（44 run × 20 万步）的方案，从断点续跑
+        会直接把 CPU/内存压满。演示预算（timesteps_override）已收敛规模，跳过检查。
+        """
+        if overrides.get("timesteps_override"):
+            return
+        seeds = overrides.get("seeds_override") or dsl.seeds or [0]
+        arms = dsl.arms or []
+        n_runs = len(arms) * max(1, len(seeds)) * max(1, int(dsl.n_repeats or 1))
+        steps = int(getattr(dsl.budget, "total_timesteps", 0) or 0) if dsl.budget else 0
+        for arm in arms:
+            steps = max(steps, int((arm.parameters or {}).get("total_timesteps") or 0))
+        max_runs = int(getattr(self.settings, "robo_max_runs_guard", 16) or 16)
+        max_steps = int(getattr(self.settings, "robo_max_steps_guard", 1_000_000) or 1_000_000)
+        if n_runs > max_runs or steps > max_steps:
+            raise RuntimeError(
+                f"方案规模超出安全上限：{n_runs} 个 run × 单 run {steps} 步"
+                f"（上限 {max_runs} run / {max_steps} 步），已拒绝执行以免跑满机器。"
+                "请删除该项目或新建小预算方案（一体化快速演示默认 600 步）；"
+                "确需放开可设置 ROBO_MAX_RUNS_GUARD / ROBO_MAX_STEPS_GUARD。"
+            )
+
     async def execute(self, state: ResearchState) -> dict[str, Any]:
         plan = state.get("plan")
         if plan is None or not plan.dsl_json:
@@ -515,6 +552,20 @@ class RealNodes:
             overrides["timesteps_override"] = self.demo_timesteps
         if self.demo_seeds:
             overrides["seeds_override"] = self.demo_seeds
+        dsl = ExperimentDSL.model_validate_json(plan.dsl_json)
+        # 历史方案里可能残留模型编造的环境 id（如 SBAR-WPT-Overshoot-v0），
+        # 执行前兜底到本机白名单，否则每个 run 都会 status=failed。
+        from robo_scientist.planner.design import normalize_env
+
+        dsl, env_notes = normalize_env(dsl)
+        if env_notes:
+            plan = plan.model_copy(update={"env_id": dsl.env_id, "algorithm": dsl.algorithm})
+            self.bus.emit(
+                EventType.RUN_METRIC, phase="execute",
+                message="[执行前兜底] " + "；".join(env_notes),
+                data={"role": RoleName.ENGINEER, "env_id": dsl.env_id, "algorithm": dsl.algorithm},
+            )
+        self._guard_scale(dsl, overrides)
 
         if self.a2a_endpoint:
             from robo_scientist.a2a.client import call_experiment_task
@@ -532,7 +583,6 @@ class RealNodes:
         else:
             from mcp_servers.rl_lab.service import RLLabService
 
-            dsl = ExperimentDSL.model_validate_json(plan.dsl_json)
             service = RLLabService()
 
             def _on_done(r: Any) -> None:  # noqa: ANN401
@@ -562,6 +612,7 @@ class RealNodes:
                     id=run_id,
                     spec_id=batch_dict.get("exp_id", ""),
                     seed=int(sp.get("seed", 0)),
+                    revision=int(plan.revision or 0),  # 标注所属方案轮次，避免多轮 run 看起来像重复
                     status="success" if r["status"] == "success" else "failed",
                     metrics={k: float(v) for k, v in metrics.items()},
                     artifacts=list((r.get("artifacts") or {}).values()),
@@ -578,6 +629,7 @@ class RealNodes:
         return {
             "phase": "execute",
             "runs": runs,
+            **({"plan": plan} if env_notes else {}),
             **_log("execute", "runs-complete", {
                 "n": len(runs), "n_success": batch_dict.get("n_success"),
                 "summary_dir": batch_dict.get("summary_dir", ""),
@@ -843,9 +895,31 @@ class RealNodes:
                 f"\n\n审稿人最后决定：{last_rev.decision}\n审稿意见：{last_rev.comments[:500]}\n"
                 "（若决定非 approve，必须在讨论部分如实呈现未解决的局限与后续实验建议）"
             )
+        # 实验事实台账：把真实规模写进提示，避免模型凭空编造种子数/步数/run 数
+        runs = state.get("runs", [])
+        spec = state.get("plan")
+        fact_lines: list[str] = []
+        if spec is not None:
+            dsl_obj: dict[str, Any] = {}
+            if spec.dsl_json:
+                try:
+                    parsed = json.loads(spec.dsl_json)
+                    dsl_obj = parsed if isinstance(parsed, dict) else {}
+                except Exception:  # noqa: BLE001 - 解析失败就只报规格字段
+                    dsl_obj = {}
+            arms = [a for a in (dsl_obj.get("arms") or []) if isinstance(a, dict)]
+            arm_txt = "、".join(f"{a.get('name')}({a.get('role')})" for a in arms) or "未记录"
+            timesteps = (dsl_obj.get("budget") or {}).get("total_timesteps") or "未记录"
+            fact_lines = [
+                f"环境 {spec.env_id}；算法 {spec.algorithm}；实验臂 {len(arms)} 个：{arm_txt}",
+                f"每臂随机种子 {len(spec.seeds)} 个（{spec.seeds}）；每 run 训练步数 {timesteps}",
+                f"实际完成 run 共 {len(runs)} 条（失败 {sum(1 for r in runs if r.status != 'success')} 条）",
+            ]
+        fact_block = "\n".join(f"- {x}" for x in fact_lines) or "- 本次未记录实验规格"
         prompt = (
             f"研究问题：{meta.question}\n\n假设 {sh.id}：{sh.statement}\n"
             f"预期效应：{sh.expected_effect}\n\n"
+            f"实验事实（必须原样引用，禁止改写或估算）：\n{fact_block}\n\n"
             f"证据链（{len(evidences)} 条，每条 ID 可在行内引用）：\n{ev_lines}\n\n"
             f"统计结论：supported={a.supported if a else None}；{a.effect_summary if a else ''}"
             f"{review_block}\n\n"
@@ -861,7 +935,8 @@ class RealNodes:
             "4. 所有统计数字（均值、p 值、效应量、CI、种子数）必须与给定统计结论一致，不得夸大或编造；\n"
             f"5. 图表内嵌要求：\n{fig_block}\n"
             "6. ## 参考文献 节逐条列出「论文ID　标题」；\n"
-            "7. ## 讨论 必须包含不确定性与局限（样本量、统计功效、未做的检验、审稿意见的处置）。"
+            "7. ## 讨论 必须包含不确定性与局限（样本量、统计功效、未做的检验、审稿意见的处置）；\n"
+            "8. 正文若提到环境、算法、臂数、种子数、训练步数或 run 数，必须与「实验事实」完全一致。"
         )
         resp = await self.runtime.speak(
             RoleName.PI, prompt, phase="write", max_tokens=4096, purpose="report-writing"

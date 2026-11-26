@@ -13,7 +13,7 @@ from rich.table import Table
 from robo_scientist.orchestrator.events import EventType
 from robo_scientist.orchestrator.runner import ResearchRunner
 
-app = typer.Typer(help="知机 RoboScientist — 机器人学科自主科研智能体")
+app = typer.Typer(help="晓悦 XiaoYue — 基于书生大模型的 AI 科研系统平台")
 research_app = typer.Typer(help="研究任务管理")
 app.add_typer(research_app, name="research")
 console = Console()

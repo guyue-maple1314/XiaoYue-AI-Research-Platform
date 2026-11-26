@@ -45,7 +45,7 @@ def _run_service_sync(service: RLLabService, dsl: ExperimentDSL, overrides: dict
 def build_agent_card(base_url: str) -> AgentCard:
     return AgentCard(
         name="experiment-engineer",
-        description="知机 RoboScientist 实验工程师：接收实验 DSL，批量执行强化学习实验并回传统一产物。",
+        description="晓悦 XiaoYue 实验工程师：接收实验 DSL，批量执行强化学习实验并回传统一产物。",
         version="0.1.0",
         capabilities=AgentCapabilities(streaming=False, push_notifications=False),
         default_input_modes=["application/json", "text/plain"],

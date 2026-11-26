@@ -55,6 +55,11 @@ class ProjectWorker:
     def status_of(self, thread_id: str) -> str:
         return self.status.get(thread_id, "")
 
+    def forget(self, thread_id: str) -> None:
+        """清理某线程的排队/错误状态（项目被删除后调用，避免残留脏状态）。"""
+        self.status.pop(thread_id, None)
+        self.error.pop(thread_id, None)
+
     async def drain(self) -> None:
         """等待队列与审批快速通道全部处理完（测试/CLI 用）。"""
         await self.queue.join()
@@ -65,7 +70,10 @@ class ProjectWorker:
         """审批/恢复的快速通道：独立 task 执行，不占主队列。"""
         tid = str(job.get("thread_id", ""))
         if tid in self._fast_active:
-            return  # 同一线程的重复点击由 runner.decide 幂等兜底
+            # 同一线程重复点击：submit 已把状态置回 queued，这里纠正为 running，
+            # 否则界面上整个实验都会显示「排队中」，看起来像卡死。
+            self.status[tid] = "running"
+            return  # 幂等由 runner.decide 兜底
         self._fast_active.add(tid)
         token = CURRENT_THREAD.set(tid)
         self.status[tid] = "running"

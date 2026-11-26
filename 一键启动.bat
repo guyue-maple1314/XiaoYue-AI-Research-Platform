@@ -2,7 +2,7 @@
 chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
-title 知机 RoboScientist · 一键启动
+title 晓悦 XiaoYue · 一键启动
 
 set "PY=%~dp0.venv\Scripts\python.exe"
 if not exist "%PY%" (
@@ -27,7 +27,7 @@ if not errorlevel 1 (
 )
 
 echo ============================================================
-echo   知机 RoboScientist 研究工作台
+echo   晓悦 XiaoYue · 基于书生大模型的 AI 科研系统平台
 echo   地址：http://127.0.0.1:8000/
 echo   停止：在本窗口按 Ctrl+C，或双击「一键停止.bat」
 echo ============================================================

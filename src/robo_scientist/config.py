@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     robo_demo_timesteps: int = Field(default=0, alias="ROBO_DEMO_TIMESTEPS")
     #: 交互演示种子（逗号分隔，如 "0,1"）；非空时在方案阶段替换种子集合
     robo_demo_seeds: str = Field(default="", alias="ROBO_DEMO_SEEDS")
+    #: 安全护栏：单次执行允许的最大 run 数（超出直接拒绝，避免一次点击跑满机器）
+    robo_max_runs_guard: int = Field(default=16, alias="ROBO_MAX_RUNS_GUARD")
+    #: 安全护栏：单 run 允许的最大训练步数
+    robo_max_steps_guard: int = Field(default=1_000_000, alias="ROBO_MAX_STEPS_GUARD")
 
     # ---- API 服务 ----
     robo_api_host: str = Field(default="0.0.0.0", alias="ROBO_API_HOST")
@@ -66,7 +70,7 @@ class Settings(BaseSettings):
     semantic_scholar_api_key: str = Field(default="", alias="SEMANTIC_SCHOLAR_API_KEY")
     literature_http_timeout_sec: float = Field(default=20.0, alias="LITERATURE_HTTP_TIMEOUT_SEC")
     literature_user_agent: str = Field(
-        default="RoboScientist/0.1 (https://github.com/InternLM; mailto:team@robo-scientist.local)",
+        default="XiaoYue/0.1 (+https://github.com/guyue-maple1314/XiaoYue-AI-Research-Platform)",
         alias="LITERATURE_USER_AGENT",
     )
 

@@ -1,115 +1,162 @@
-# 知机 RoboScientist
+<div align="center">
 
-> **基于书生大模型的具身智能/机器人学科自主科研智能体 —— 让 AI 成为机器人学家（The AI Roboticist）**
->
-> 第三届「兴智杯」全国人工智能创新应用大赛 · 大模型智能体关键能力技术创新赛 · 方向 1（AI4S 科学智能体）参赛作品
+# 晓悦 XiaoYue
+
+**基于书生大模型开发的 AI 科研系统平台**
+
+一支会自己提假设、真跑实验、彼此挑毛病并改正的 AI 科研小队
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
 [![Model](https://img.shields.io/badge/LLM-%E4%B9%A6%E7%94%9FIntern--S2-orange)](https://internlm.intern-ai.org.cn/)
+[![Protocol](https://img.shields.io/badge/protocol-MCP%20%C2%B7%20A2A-55c598)](docs/architecture.md)
 
-## 这是什么
+</div>
 
-给定一个机器人学 / 具身智能 / 强化学习方向的自然语言研究问题，RoboScientist 会模拟一支数字化科研团队，自主完成覆盖「**搜、读、算、做、写**」的科研闭环：
+---
+
+## 一、它不是聊天机器人，是一支「AI 科研小队」
+
+你给它一句自然语言研究问题，它不会只回你一段话，而是把问题拆成一支小队里的七份工作，
+各自干活、互相挑毛病，然后改正，直到拿出可以被检验的结论。
+
+| 角色 | 负责什么 |
+|---|---|
+| **首席科学家（PI）** | 拆解研究问题、确定成功标准、裁决分歧、统稿写报告 |
+| **检索员** | 生成检索式、搜文献与代码库，建立可引用的文献池 |
+| **精读员** | 逐篇精读（含图表多模态理解），抽取结论、方法与可复用的证据 |
+| **假设生成器** | 提出**可证伪**假设：零假设、自变量、因变量、控制变量、证伪条件 |
+| **实验工程师** | 把假设变成实验方案（DSL），再变成**真正的程序**，在隔离环境里执行 |
+| **统计师** | 对原始 run 数据做假设检验、效应量、稳健性分析，给出统计结论 |
+| **审稿人** | 对抗式审稿：挑方案漏洞、挑统计滥用、挑结论越界，驳回并要求修订 |
+
+关键在于「互相挑毛病」不是修辞：审稿人会**驳回**方案或报告（默认最多 2 轮修订），
+统计师会拒绝在样本量不足时下结论，PI 会在证据不足时保守驳回而不是"顺着写下去"。
+
+## 二、它真的会「做实验」，不是只写文字
+
+- 实验方案以结构化 DSL 表达（环境 id、算法、臂、参数网格、种子、重复次数、预算、评价指标），
+  通过校验后由流水线**生成并运行真实程序**。
+- 执行发生在**隔离环境**里：Gymnasium / MiniGrid + stable-baselines3 的强化学习实验，
+  或 ROS2 + Gazebo + Nav2 的机器人导航实验（场景 B）。
+- 拿到的是**原始数据**：每个 run 的逐步日志、评价曲线、终端指标与产物文件。
+- 数据进统计环节：Mann-Whitney U、效应量（Cohen's d）、多重比较校正、置信区间、样本量与功效核算。
+- 结论只允许由数据支撑——数据不支持就写"不支持"，而不是编一个漂亮的故事。
+
+## 三、「三可」是硬约束
+
+| 三可 | 具体做法 |
+|---|---|
+| **可检验** | 假设必须带零假设与证伪条件；结论必须能被实验数据或论文证据检验，不能只靠语言自洽 |
+| **可追溯** | 每条关键结论都挂 claim ↔ source 证据链：指向论文页码，或指向某个 run 的实验记录 |
+| **可复现** | 一键导出**复现包**：实验 DSL、种子、代码、原始数据、统计脚本、报告与复现说明书 |
+
+复现包的设计目标是极端保守：**别人不用 AI、不用任何 API Key**，按说明书就能重跑一遍并比对结果；
+仓库内另带 `scripts/repro_check.py` 做环境与固定种子的偏差自检（阈值 ≤10%，不需要密钥）。
+
+## 四、一眼看清它怎么跑
 
 ```
-研究问题 → 文献检索综述 → 多模态图表精读(InternVL) → 可证伪假设 → 对照实验方案
-        → 仿真实验自动执行(Gymnasium/MiniGrid · ROS2/Gazebo) → 统计检验
-        → 对抗式审稿 → 自诊断自修复与迭代 → 带证据链的技术报告
+intake 立项 → search 检索 → read 精读 → hypothesize 假设 → plan 方案
+        → approve 人工审批（Human-in-the-loop 中断）
+        → execute 实验 → analyze 统计 → review 审稿 ⇄ write 写作
+        → archive 归档（复现包）
 ```
 
-### 差异化定位
+- 编排基于 **LangGraph 状态机**，支持 checkpoint 断点续跑与中断恢复；`review` 与 `write` 之间是可迭代回路。
+- 工作台（浏览器）把这条链路做成 8 个视图：总览/新建、研究看板、实时消息流、实验、文献与证据、报告、谱系图、用量与追踪。
+- 人工审批是必经环节：方案规模（臂 × 种子 × 轮 = run 数、单 run 步数）在审批卡片上写清楚，你点「通过」它才真的开跑。
 
-- **学科空白**：现有 AI Scientist 类系统面向通用 ML 论文生成；FAEA/RPG（2026）等具身智能工作是"让 Agent 当机器人控制器"。RoboScientist 首个以**机器人学家的科研方法论**为核心，让 AI **研究**机器人学。
-- **与书生·端砚互补**：端砚覆盖生命/地球/物质等六大自然科学的湿实验与大科学装置闭环；本项目面向"人工科学（AI/机器人学）"，全开源、轻量化、协议开放。
-- **双协议开放**：科学工具全部 **MCP** 化（任意外部 harness 可复用），智能体间通过 **A2A** 协作；核心编排基于 LangGraph，harness 无关。
+## 五、快速开始
 
-### 技术栈
+### 方式 1：Windows 一键启动（推荐）
+
+```text
+双击  一键启动.bat          # 起服务并自动开浏览器 http://127.0.0.1:8000/
+双击  一键启动-快速演示.bat  # 演示预算：每 run 600 步、2 个种子，几分钟出结果
+双击  一键停止.bat          # 关服务
+```
+
+### 方式 2：手动安装
+
+```bash
+# 1. 环境（Python 3.11+；3.12 已验证）
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+source .venv/bin/activate       # Linux/macOS
+
+# 2. 安装
+pip install -e ".[dev,orchestrator,mcp,api,literature,rl]"
+
+# 3. 配置书生 API Key（https://internlm.intern-ai.org.cn/ 注册获取）
+copy .env.example .env          # 编辑并填入 INTERN_API_KEY
+
+# 4. 网关冒烟
+python scripts/smoke_models.py
+
+# 5. 启动 API + 工作台
+python -m robo_scientist.api.server     # 或 robo-api，端口用 ROBO_API_PORT 覆盖
+
+# 6. 不消耗模型额度的演示数据（可选）
+python scripts/seed_demo.py
+
+# 7. 命令行跑一次完整七角色闭环（产物落 data/）
+python scripts/try_agents_e2e.py --only 1 --timesteps 600 --seeds 0,1
+```
+
+### 方式 3：Docker
+
+```bash
+docker compose --profile core up        # 平台主流程
+docker compose --profile ros2 up        # ROS2 深度场景（需 Linux + NVIDIA）
+```
+
+## 六、技术栈
 
 | 层 | 选型 |
 |---|---|
-| 大模型 | 书生 `intern-s2`（科学推理/规划，256K，thinking 模式）· `internvl3.5`（图表/截图理解）· `intern-s1-pro`（联网检索）· `intern-s2-preview-35b`（轻量降本） |
+| 大模型 | 书生 `intern-s2`（科学推理/规划，thinking）· `internvl3.5`（图表与截图理解）· `intern-s1-pro`（联网检索）· `intern-s2-preview-35b`（轻量降本） |
 | 编排 | LangGraph 状态机（checkpoint / HITL 中断 / 迭代回路） |
-| 协议 | MCP（工具）· A2A（智能体协作）· Agent Skills（`SKILL.md`） |
-| 实验 | Gymnasium + MiniGrid + stable-baselines3（场景 A）· ROS2 Humble + Gazebo + Nav2（场景 B） |
-| 平台 | FastAPI + SSE · 零构建静态工作台（原生 HTML/CSS/JS，FastAPI 托管） |
-| 记忆/证据 | SQLite + 可插拔向量（默认确定性哈希，可选 Chroma） · 假设/实验谱系 · claim↔source 证据链 |
+| 协议 | MCP（工具）· A2A（智能体间协作）· Agent Skills（`SKILL.md`） |
+| 实验 | Gymnasium + MiniGrid + stable-baselines3 · ROS2 Humble + Gazebo + Nav2 |
+| 平台 | FastAPI + SSE · 零构建静态工作台（原生 HTML/CSS/JS） |
+| 记忆/证据 | SQLite 长记忆（项目/决策/文献/证据/假设/run）+ 可插拔向量检索 · claim↔source 证据链 |
 
-## 快速开始
-
-> 项目处于参赛开发期，以下命令随里程碑逐步可用。
-
-```bash
-# 1. 准备环境（Python 3.11+；LangGraph 1.x async HITL 硬性要求，3.12 已验证）
-python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# Linux/macOS
-source .venv/bin/activate
-
-# 2. 安装（按需要选择 extras）
-pip install -e ".[dev,orchestrator]"
-
-# 3. 配置书生 API Key
-copy .env.example .env        # Windows
-# cp .env.example .env        # Linux/macOS
-# 编辑 .env 填入 INTERN_API_KEY（https://internlm.intern-ai.org.cn/ 注册获取）
-
-# 4. 模型网关冒烟测试
-python scripts/smoke_models.py
-
-# 5. 启动 API + 研究工作台（浏览器打开 http://127.0.0.1:8000/）
-python -m robo_scientist.api.server
-#   或：robo-api        （端口可用 ROBO_API_PORT 覆盖）
-
-# 6. 命令行跑一次真实端到端研究（七角色闭环，产物落 data/agent_runs 与 data/exports）
-python scripts/try_agents_e2e.py --only 1 --timesteps 600 --seeds 0,1
-
-# 7. 复现自检（环境 + 固定种子偏差 ≤10%，无需 API Key）
-python scripts/repro_check.py --env-only
-```
-
-### 工作台演示数据（不消耗模型额度）
-
-```bash
-python scripts/seed_demo.py          # 写入一个已完成的研究项目到记忆库
-python -m robo_scientist.api.server  # 打开 http://127.0.0.1:8000/ 即可查看七个视图
-```
-
-### Docker 一键启动（评测/交付形态）
-
-```bash
-docker compose --profile core up
-# ROS2 深度场景（需 Linux + NVIDIA）
-docker compose --profile ros2 up
-```
-
-## 仓库结构
+## 七、仓库结构
 
 ```
-src/robo_scientist/   后端主包（模型网关、编排、智能体、记忆、证据、API、CLI）
+src/robo_scientist/   后端主包（模型网关、编排、七角色智能体、记忆、证据、API、CLI）
 src/mcp_servers/      MCP 工具服务器（literature / sandbox / rl_lab / stats_viz / ros_lab）
-frontend/             静态研究工作台（原生 HTML/CSS/JS，FastAPI 直接托管，零构建依赖）
+frontend/             静态工作台（原生 HTML/CSS/JS，FastAPI 托管，零构建）
 skills/               Agent Skills 科研技能库（SKILL.md）
-evals/                ResearchBench-Embodied 评测集与消融实验（报告在 evals/report/）
+evals/                ResearchBench-Embodied 评测集与消融实验
 docker/               沙箱与 ROS2 场景镜像
-docs/                 架构/演示报告/试用包/彩排问答/第三方许可
-scripts/              冒烟、端到端、评测、复现自检、演示数据脚本
-tests/                自动化测试（204+ 用例）
-.trae/specs/          需求规格(spec.md)与实现计划(tasks.md)
+scripts/              冒烟、端到端、评测、复现自检、演示数据
+tests/                自动化测试（230+ 用例）
+docs/                 架构、技术报告、运行手册、外部试用包
 ```
 
-## 文档
+## 八、验证与评测
 
-- 需求规格：[.trae/specs/robo-scientist/spec.md](.trae/specs/robo-scientist/spec.md)
-- 实现计划与逐任务证据：[.trae/specs/robo-scientist/tasks.md](.trae/specs/robo-scientist/tasks.md)
-- 架构文档：[docs/architecture.md](docs/architecture.md)（含长记忆与证据链设计）
-- 彩排问答：[docs/rehearsal_qa.md](docs/rehearsal_qa.md)
-- 答辩 PPT：[docs/defense.pptx](docs/defense.pptx)（18 页，`python scripts/make_pptx.py` 可重新生成）
-- 演示视频：[docs/demo_video.mp4](docs/demo_video.mp4)（约 3 分钟，真实工作台截图；`python scripts/make_demo_video.py` 可重新生成）
-- Linux 一键执行手册：[docs/linux_runbook.md](docs/linux_runbook.md)（云主机复现 / ROS2 自检 / 并发压测 / 试用流程）
-- 外部试用包：[docs/trial/trial_pack.md](docs/trial/trial_pack.md) ｜ 离线问卷：[docs/trial/survey.html](docs/trial/survey.html)
+```bash
+.venv\Scripts\python.exe -m pytest -q          # 自动化测试
+python scripts/repro_check.py --env-only       # 复现自检（不需要 API Key）
+python scripts/run_eval.py --help              # 评测集跑批
+```
 
-## 免责声明
+- `evals/` 含 ResearchBench-Embodied 评测问题集、协作/假设/严谨性消融脚本与报告。
+- 每条流水线阶段都有结构化事件（SSE），可在「实时消息流」与「用量与追踪」里逐步核对 token、耗时与缓存命中。
 
-本系统定位为科研辅助工具，生成的实验代码仅在隔离沙箱中执行，研究结论须经研究者审核后方可用于正式用途。
+## 九、文档
+
+- 架构与长记忆/证据链设计：[docs/architecture.md](docs/architecture.md)
+- 技术报告：[docs/technical_report.md](docs/technical_report.md)
+- Linux 复现手册（云主机 / ROS2 自检 / 并发压测）：[docs/linux_runbook.md](docs/linux_runbook.md)
+- 外部试用包：[docs/trial/trial_pack.md](docs/trial/trial_pack.md)
+- 需求规格与实现计划：[.trae/specs/robo-scientist/spec.md](.trae/specs/robo-scientist/spec.md)
+
+## 十、许可与声明
+
+- 许可证：**Apache-2.0**，见 [LICENSE](LICENSE)。
+- 免责声明：本系统定位为科研辅助工具。生成的实验代码只在隔离沙箱中执行，研究结论须经研究者审核后方可用于正式用途。
+- 本项目最初为第三届「兴智杯」全国人工智能创新应用大赛参赛作品（大模型智能体关键能力技术创新赛 · 方向 1 AI4S 科学智能体），现开源以方便复现与二次开发。

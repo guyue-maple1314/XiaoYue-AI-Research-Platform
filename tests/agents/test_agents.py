@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from mcp_servers.rl_lab.schemas import BatchResult, RunMetrics, RunResult, RunSpec
 from robo_scientist.agents import ALL_ROLES, AgentRuntime, get_role, role_prompt
 from robo_scientist.gateway.models import GatewayResponse, ModelRole
@@ -168,6 +170,92 @@ async def test_execute_node_maps_batch_to_runs(monkeypatch):
     assert runs[1].status == "failed" and runs[1].error == "boom"
 
 
+async def test_plan_applies_demo_budget(monkeypatch):
+    """演示预算：arm 参数里的 total_timesteps 与 budget 同步改写，审批卡与实际执行一致。"""
+    import robo_scientist.orchestrator.real_nodes as rn
+    from robo_scientist.planner.schemas import ArmConfig, ExperimentDSL
+
+    dsl = ExperimentDSL(
+        id="EXP-D", name="d", env_id="CartPole-v1", algorithm="PPO",
+        arms=[
+            ArmConfig(name="base", role="control",
+                      parameters={"total_timesteps": 200000, "vf_coef": 0.5}),
+            ArmConfig(name="treat", role="treatment",
+                      parameters={"total_timesteps": 200000, "vf_coef": 1.0}),
+        ],
+        seeds=[0, 1, 2], n_repeats=3, metrics=["mean_return"],
+        primary_metric="mean_return",
+    )
+    hyp = ResearchHypothesis(
+        id="H1", statement="vf_coef 影响稳定性", null_hypothesis="无影响",
+        independent_variables=["vf_coef"], dependent_variables=["mean_return"],
+        falsification_criteria="p>0.05", evidence_ids=["ev1"],
+    )
+
+    async def fake_generate(gateway, h, evidences, *, scenario="rl"):  # noqa: ANN001
+        return dsl, h, [], 1
+
+    monkeypatch.setattr(rn, "generate_valid_design", fake_generate)
+    nodes = RealNodes(EventBus(), ScriptedGateway([]), demo_timesteps=600, demo_seeds=[0, 1])
+    out = await nodes.plan({
+        "meta": _meta(), "hypotheses": [hypothesis_to_state(hyp)], "evidences": [],
+    })
+    spec = out["plan"]
+    got = json.loads(spec.dsl_json) if isinstance(spec.dsl_json, str) else spec.dsl_json
+    assert got["budget"]["total_timesteps"] == 600
+    assert got["budget"]["max_runs"] == 4
+    assert got["seeds"] == [0, 1] and got["n_repeats"] == 2
+    assert [a["parameters"]["total_timesteps"] for a in got["arms"]] == [600, 600]
+    assert got["arms"][0]["parameters"]["vf_coef"] == 0.5  # 其它参数不被覆盖
+    assert "演示预算" in got["notes"]
+
+
+async def test_write_prompt_carries_experiment_facts(tmp_path):
+    """撰写提示必须带真实实验规模，防止正文编造种子数/步数/run 数。"""
+    from robo_scientist.orchestrator.state import AnalysisResult
+
+    dsl = json.dumps({
+        "arms": [
+            {"name": "base", "role": "control"},
+            {"name": "treat", "role": "treatment"},
+        ],
+        "budget": {"total_timesteps": 600, "max_runs": 4},
+    })
+    gw = ScriptedGateway(["## 摘要\n\n结论 [ev1]。\n"])
+    nodes = RealNodes(EventBus(), gw, data_dir=tmp_path)
+    hyp = ResearchHypothesis(
+        id="H1", statement="s", null_hypothesis="h0",
+        independent_variables=["vf_coef"], dependent_variables=["mean_return"],
+        falsification_criteria="p>0.05", evidence_ids=["ev1"],
+    )
+    state = {
+        "meta": _meta(),
+        "hypotheses": [hypothesis_to_state(hyp)],
+        "evidences": [_evidence()],
+        "papers": [Paper(id="arxiv:1", title="t")],
+        "plan": ExperimentSpec(
+            id="EXP", name="e", env_id="CartPole-v1", algorithm="PPO",
+            seeds=[0, 1], budget={"total_timesteps": 600}, dsl_json=dsl,
+        ),
+        "runs": [
+            ExperimentRun(id="EXP/base/seed0", spec_id="EXP", seed=0,
+                          status="success", metrics={"mean_return": 100.0}),
+            ExperimentRun(id="EXP/treat/seed0", spec_id="EXP", seed=0,
+                          status="success", metrics={"mean_return": 120.0}),
+        ],
+        "analyses": [AnalysisResult(hypothesis_id="H1", supported=False,
+                                   effect_summary="无显著差异")],
+        "reviews": [],
+    }
+    await nodes.write(state)
+    prompt = gw.calls[0]["messages"][-1]["content"]
+    assert "实验事实" in prompt
+    assert "每 run 训练步数 600" in prompt
+    assert "每臂随机种子 2 个（[0, 1]）" in prompt
+    assert "实际完成 run 共 2 条" in prompt
+    assert "CartPole-v1" in prompt
+
+
 async def test_analyze_node_produces_stats():
     runs = [
         ExperimentRun(id="EXP/base/seed0", spec_id="EXP", seed=0, status="success",
@@ -219,3 +307,50 @@ async def test_read_node_fresh_deepread_path(tmp_path, monkeypatch):
     assert len(out["evidences"]) == 1
     assert out["evidences"][0].paper_id == "arxiv:x"
     assert (tmp_path / "deep_reads" / "x_deepread.json").exists()
+
+
+def _huge_dsl(arms: int, seeds: list[int], timesteps: int) -> str:
+    return json.dumps({
+        "id": "EXP-HUGE", "name": "huge", "env_id": "CartPole-v1", "algorithm": "PPO",
+        "arms": [
+            {"name": f"arm{i}", "role": "treatment" if i else "control",
+             "parameters": {"total_timesteps": timesteps}}
+            for i in range(arms)
+        ],
+        "seeds": seeds, "n_repeats": 1, "metrics": ["mean_return"],
+        "budget": {"total_timesteps": timesteps, "max_runs": arms * len(seeds)},
+    })
+
+
+async def test_execute_guard_blocks_oversized_plan():
+    """安全护栏：历史超大方案（如 4 臂 × 11 种子 × 20 万步）必须被拒绝，避免跑满机器。"""
+    nodes = RealNodes(EventBus(), ScriptedGateway([]))
+    plan = ExperimentSpec(
+        id="EXP-HUGE", name="huge", env_id="CartPole-v1", algorithm="PPO",
+        seeds=list(range(11)), dsl_json=_huge_dsl(4, list(range(11)), 200000),
+    )
+    with pytest.raises(RuntimeError) as ei:
+        await nodes.execute({"meta": _meta(), "plan": plan})
+    assert "安全上限" in str(ei.value) and "44" in str(ei.value)
+
+
+async def test_execute_guard_skips_demo_budget(monkeypatch):
+    """演示预算会收敛规模，护栏不得误伤演示模式。"""
+    import mcp_servers.rl_lab.service as service_mod
+
+    captured: dict = {}
+
+    async def fake_run_dsl(self, dsl, **kwargs):  # noqa: ANN001
+        captured["timesteps"] = kwargs.get("timesteps_override")
+        return BatchResult(exp_id=dsl.id, n_runs=0, n_success=0, n_failed=0,
+                           duration_sec=0.0, results=[], summary_dir="/tmp/exp")
+
+    monkeypatch.setattr(service_mod.RLLabService, "run_dsl", fake_run_dsl)
+    nodes = RealNodes(EventBus(), ScriptedGateway([]), demo_timesteps=600, demo_seeds=[0, 1])
+    plan = ExperimentSpec(
+        id="EXP-HUGE", name="huge", env_id="CartPole-v1", algorithm="PPO",
+        seeds=list(range(11)), dsl_json=_huge_dsl(4, list(range(11)), 200000),
+    )
+    out = await nodes.execute({"meta": _meta(), "plan": plan})
+    assert out["runs"] == []
+    assert captured["timesteps"] == 600

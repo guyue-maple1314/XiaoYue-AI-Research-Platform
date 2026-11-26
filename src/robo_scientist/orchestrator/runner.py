@@ -180,6 +180,14 @@ class ResearchRunner:
             "state": values,
         }
 
+    async def delete_thread(self, thread_id: str) -> bool:
+        """删除该线程的全部 checkpoint（项目删除时清理，不存在时无副作用）。"""
+        fn = getattr(self.saver, "adelete_thread", None)
+        if fn is None:  # pragma: no cover - 旧版 saver 无此接口
+            return False
+        await fn(thread_id)
+        return True
+
     async def list_threads(self, limit: int = 50) -> list[dict[str, Any]]:
         threads: dict[str, dict[str, Any]] = {}
         async for item in self.saver.alist(None):  # type: ignore[arg-type]

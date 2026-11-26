@@ -73,6 +73,7 @@ class ExperimentRun(BaseModel):
     id: str
     spec_id: str
     seed: int
+    revision: int = 0  # 所属方案轮次（多轮修订时区分同名 run）
     status: Literal["running", "success", "failed"] = "running"
     metrics: dict[str, float] = Field(default_factory=dict)
     artifacts: list[str] = Field(default_factory=list)  # metrics.json/curves.csv/figures/logs

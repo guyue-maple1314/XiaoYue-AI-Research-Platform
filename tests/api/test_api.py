@@ -175,6 +175,92 @@ async def test_project_404(tmp_path: Path) -> None:
         ) as client:
             r = await client.get("/api/projects/rs-missing")
             assert r.status_code == 404
+            # brief 此前对未知项目返回 200 空串，与其它子资源不一致
+            assert (await client.get("/api/projects/rs-missing/brief")).status_code == 404
+            assert (
+                await client.get("/api/projects/rs-missing/runs")
+            ).status_code == 404
+    finally:
+        await worker.stop()
+        await runner.close()
+        mem.close()
+
+
+async def test_subresources_fall_back_to_checkpoint(tmp_path: Path) -> None:
+    """只在 checkpoint 里存在状态的项目（运行中被 kill），子资源不应 404。"""
+    app, runner, mem, worker = await _app_with_stub(tmp_path)
+    try:
+        tid = "rs-orphan-cp"
+        mem.create_project(tid, title="孤儿", question="q?", phase="queued")
+        state = {
+            "meta": {"thread_id": tid, "question": "q?", "scenario": "rl"},
+            "phase": "execute",
+            "evidences": [{"id": "ev-1", "claim": "c"}],
+            "runs": [{"run_key": "r-1", "status": "success"}],
+        }
+
+        class _FakeRunner:
+            async def snapshot(self, thread_id: str) -> dict:
+                return {
+                    "thread_id": thread_id,
+                    "phase": "execute",
+                    "next": ["analyze"],
+                    "interrupted": False,
+                    "state": state,
+                }
+
+        real = app.state.runner
+        app.state.runner = _FakeRunner()
+        try:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://test"
+            ) as client:
+                runs = await client.get(f"/api/projects/{tid}/runs")
+                assert runs.status_code == 200, runs.text
+                assert runs.json()["n"] == 1
+                ev = await client.get(f"/api/projects/{tid}/evidences")
+                assert ev.status_code == 200
+                assert ev.json()["evidences"][0]["id"] == "ev-1"
+                # 命中 checkpoint 后应顺手补写记忆库，列表不再显示旧阶段
+                assert mem.load_state(tid)
+        finally:
+            app.state.runner = real
+    finally:
+        await worker.stop()
+        await runner.close()
+        mem.close()
+
+
+async def test_resume_never_started_project_restarts(tmp_path: Path) -> None:
+    """从未开始的项目（排队期进程被重启）点继续执行，应重新发起而非 EmptyInputError。"""
+    app, runner, mem, worker = await _app_with_stub(tmp_path)
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            created = await client.post(
+                "/api/projects", json={"question": QUESTION, "run": False}
+            )
+            assert created.status_code == 202
+            tid = created.json()["thread_id"]
+
+            # 未开始时导出应给出明确 409，而不是生成空包
+            early = await client.post(f"/api/projects/{tid}/export")
+            assert early.status_code == 409
+
+            resumed = await client.post(f"/api/projects/{tid}/resume")
+            assert resumed.status_code == 202
+            assert resumed.json()["status"] == "restarted"
+
+            detail: dict = {}
+            for _ in range(200):
+                detail = (await client.get(f"/api/projects/{tid}")).json()
+                if detail["worker_status"] in ("done", "error"):
+                    break
+                await asyncio.sleep(0.05)
+            assert detail["worker_status"] == "done", detail.get("worker_error")
+            assert detail["phase"] == "completed"
+            assert len(detail["state"]["runs"]) == 3
     finally:
         await worker.stop()
         await runner.close()
@@ -194,12 +280,110 @@ async def test_frontend_static_mount(tmp_path: Path) -> None:
             transport=ASGITransport(app=app), base_url="http://test"
         ) as client:
             index = await client.get("/")
-            assert index.status_code == 200 and "知机" in index.text
+            assert index.status_code == 200 and "晓悦" in index.text
             js = await client.get("/app.js")
             assert js.status_code == 200 and "createProject" in js.text
+            assert "deleteProject" in js.text and "proj-del" in js.text
             css = await client.get("/styles.css")
             assert css.status_code == 200 and "--accent" in css.text
     finally:
+        await runner.close()
+        mem.close()
+
+
+class _BlockingDecideRunner:
+    """decide 阻塞在 gate 上，用于观察运行中状态。"""
+
+    def __init__(self) -> None:
+        self.bus = EventBus()
+        self.gate = asyncio.Event()
+        self.calls = 0
+
+    async def decide(self, *args, **kwargs) -> None:  # noqa: ANN002, ANN003
+        self.calls += 1
+        await self.gate.wait()
+
+
+async def test_duplicate_decide_keeps_running_status() -> None:
+    """重复点击审批不得把运行中状态改回 queued（否则界面全程显示“排队中”像卡死）。"""
+    runner = _BlockingDecideRunner()
+    worker = ProjectWorker(runner, bus=runner.bus)
+    job = {"thread_id": "t1", "action": "decide", "decision": "approve"}
+    worker.submit(dict(job))
+    await asyncio.sleep(0.05)
+    assert worker.status_of("t1") == "running"
+
+    worker.submit(dict(job))  # 第二次点击
+    await asyncio.sleep(0.05)
+    assert worker.status_of("t1") == "running", "重复点击把状态改成了 queued"
+
+    runner.gate.set()
+    await worker.drain()
+    assert worker.status_of("t1") == "done"
+    assert runner.calls == 1  # 第二条被快速通道去重
+
+
+async def test_delete_project_clears_state_and_checkpoint(tmp_path: Path) -> None:
+    """删除接口：清空记忆库与 checkpoint；删后详情 404、列表不含、重复删除 404。"""
+    app, runner, mem, worker = await _app_with_stub(tmp_path)
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            created = await client.post("/api/projects", json={"question": QUESTION})
+            assert created.status_code == 202
+            tid = created.json()["thread_id"]
+            detail: dict = {}
+            for _ in range(200):
+                detail = (await client.get(f"/api/projects/{tid}")).json()
+                if detail["worker_status"] in ("done", "error"):
+                    break
+                await asyncio.sleep(0.05)
+            assert detail["worker_status"] == "done", detail.get("worker_error")
+            assert mem.get_project(tid) is not None
+
+            deleted = await client.delete(f"/api/projects/{tid}")
+            assert deleted.status_code == 200
+            body = deleted.json()
+            assert body["status"] == "deleted"
+            assert body["deleted"]["projects"] == 1
+            assert body["deleted"]["state_snapshots"] >= 1
+            assert body["checkpoint_removed"] is True
+
+            assert (await client.get(f"/api/projects/{tid}")).status_code == 404
+            listing = (await client.get("/api/projects")).json()["projects"]
+            assert all(p["thread_id"] != tid for p in listing)
+            assert mem.get_project(tid) is None
+            snap = await runner.snapshot(tid)
+            assert not (snap.get("state") or snap.get("next"))
+
+            assert (await client.delete(f"/api/projects/{tid}")).status_code == 404
+    finally:
+        await worker.stop()
+        await runner.close()
+        mem.close()
+
+
+async def test_delete_rejects_running_project(tmp_path: Path) -> None:
+    """执行中的项目禁止删除（409），结束后可以删除。"""
+    app, runner, mem, worker = await _app_with_stub(tmp_path)
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            created = await client.post(
+                "/api/projects", json={"question": QUESTION, "run": False}
+            )
+            tid = created.json()["thread_id"]
+            worker.status[tid] = "running"
+            blocked = await client.delete(f"/api/projects/{tid}")
+            assert blocked.status_code == 409
+            assert mem.get_project(tid) is not None
+
+            worker.status.pop(tid, None)
+            assert (await client.delete(f"/api/projects/{tid}")).status_code == 200
+    finally:
+        await worker.stop()
         await runner.close()
         mem.close()
 
