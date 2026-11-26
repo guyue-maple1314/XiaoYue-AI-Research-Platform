@@ -1,6 +1,6 @@
 # literature MCP Server（T4）
 
-RoboScientist 的科研文献检索与管理 MCP（MCP 2.x / MCPServer，stdio）。多源检索 → 统一 schema → 跨源去重 → 相关性粗排 → 本地 SQLite 文献库 → 开放 PDF 合法归档 → BibTeX 导出。
+晓悦 XiaoYue 的科研文献检索与管理 MCP（MCP 2.x / MCPServer，stdio）。多源检索 → 统一 schema → 跨源去重 → 相关性粗排 → 本地 SQLite 文献库 → 开放 PDF 合法归档 → BibTeX 导出。
 
 ## 工具契约
 

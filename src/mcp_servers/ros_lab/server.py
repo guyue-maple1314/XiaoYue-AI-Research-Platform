@@ -14,7 +14,7 @@ def create_server(service: RosLabService) -> MCPServer:
     mcp = MCPServer(
         name="robo-ros-lab",
         version="0.1.0",
-        description="RoboScientist ROS2/Nav2 实验 MCP：规划器 × 障碍密度 × episodes 导航矩阵"
+        description="晓悦 XiaoYue ROS2/Nav2 实验 MCP：规划器 × 障碍密度 × episodes 导航矩阵"
                     "（DWB/MPPI），统一产物 success_rate/path_length/collisions/duration。",
     )
 

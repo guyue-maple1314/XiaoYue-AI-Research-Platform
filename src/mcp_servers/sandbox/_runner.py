@@ -69,7 +69,7 @@ def _ensure_within(path: object) -> None:
 
 def _audit_hook(event: str, args: tuple) -> None:  # pragma: no cover - 在子进程内执行
     if event in _NETWORK_EVENTS:
-        raise PermissionError("RS1001 network access is forbidden inside RoboScientist sandbox")
+        raise PermissionError("RS1001 network access is forbidden inside 晓悦 sandbox")
     if event in _PROCESS_EVENTS:
         raise PermissionError("RS1002 spawning processes is forbidden inside sandbox")
     if event in _NATIVE_EVENTS:

@@ -29,7 +29,7 @@ def create_server(service: LiteratureService) -> MCPServer:
     mcp = MCPServer(
         name="robo-literature",
         version="0.1.0",
-        description="RoboScientist 文献检索 MCP：arXiv/Semantic Scholar/Crossref 检索、开放 PDF 归档、本地文献库与 BibTeX。",
+        description="晓悦 XiaoYue 文献检索 MCP：arXiv/Semantic Scholar/Crossref 检索、开放 PDF 归档、本地文献库与 BibTeX。",
     )
 
     @mcp.tool()

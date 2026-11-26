@@ -28,7 +28,7 @@ def create_server(service: RLLabService) -> MCPServer:
     mcp = MCPServer(
         name="robo-rl-lab",
         version="0.1.0",
-        description="RoboScientist RL 实验 MCP：实验 DSL → Gymnasium/MiniGrid 批量训练（PPO/A2C/DQN）"
+        description="晓悦 XiaoYue RL 实验 MCP：实验 DSL → Gymnasium/MiniGrid 批量训练（PPO/A2C/DQN）"
                     "→ 统一产物 schema（metrics/curves/figure/logs）+ 聚合摘要。",
     )
 

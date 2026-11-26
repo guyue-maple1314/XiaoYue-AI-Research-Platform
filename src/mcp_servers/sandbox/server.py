@@ -24,7 +24,7 @@ def create_server(service: SandboxService) -> MCPServer:
     mcp = MCPServer(
         name="robo-sandbox",
         version="0.1.0",
-        description="RoboScientist 代码执行沙箱：AST 静态门禁 + audit hook 运行时拦截 + 资源限额，默认禁网。",
+        description="晓悦 XiaoYue 代码执行沙箱：AST 静态门禁 + audit hook 运行时拦截 + 资源限额，默认禁网。",
     )
 
     @mcp.tool()
