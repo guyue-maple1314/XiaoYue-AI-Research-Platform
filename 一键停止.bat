@@ -1,10 +1,10 @@
 @echo off
-chcp 65001 >nul
+chcp 936 >nul
 setlocal
 cd /d "%~dp0"
-title æ™“æ‚¦ XiaoYue Â· ä¸€é”®åœæ­¢
+title ÏþÔÃ XiaoYue ¡¤ Ò»¼üÍ£Ö¹
 
-echo æ­£åœ¨æŸ¥æ‰¾æ™“æ‚¦ï¼ˆXiaoYueï¼‰æœåŠ¡è¿›ç¨‹...
+echo ÕýÔÚ²éÕÒÏþÔÃ£¨XiaoYue£©·þÎñ½ø³Ì...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'python.exe' -and $_.CommandLine -like '*robo_scientist.api.server*' }; if (-not $p) { Write-Host 'No running server found.' } else { $p | ForEach-Object { Write-Host ('Stopping PID ' + $_.ProcessId); Stop-Process -Id $_.ProcessId -Force }; Write-Host 'Server stopped.' }"
 echo.
 ping -n 4 127.0.0.1 >nul

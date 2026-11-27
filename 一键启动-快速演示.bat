@@ -1,11 +1,11 @@
 @echo off
-chcp 65001 >nul
+chcp 936 >nul
 setlocal
 cd /d "%~dp0"
-title æ™“æ‚¦ XiaoYue Â· å¿«é€Ÿæ¼”ç¤º
+title ÏþÔÃ XiaoYue ¡¤ ¿ìËÙÑÝÊ¾
 
-rem å¿«é€Ÿæ¼”ç¤ºé¢„ç®—ï¼šæ¯ run 600 æ­¥ã€2 ä¸ªç§å­ï¼Œå‡ åˆ†é’Ÿè·‘å®Œ
+rem ¿ìËÙÑÝÊ¾Ô¤Ëã£ºÃ¿ run 600 ²½¡¢2 ¸öÖÖ×Ó£¬¼¸·ÖÖÓÅÜÍê
 set "ROBO_DEMO_TIMESTEPS=600"
 set "ROBO_DEMO_SEEDS=0,1"
 
-call "%~dp0ä¸€é”®å¯åŠ¨.bat"
+call "%~dp0Ò»¼üÆô¶¯.bat"

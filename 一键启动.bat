@@ -1,14 +1,14 @@
 @echo off
-chcp 65001 >nul
+chcp 936 >nul
 setlocal
 cd /d "%~dp0"
-title æ™“æ‚¦ XiaoYue Â· ä¸€é”®å¯åŠ¨
+title ÏþÔÃ XiaoYue ¡¤ Ò»¼üÆô¶¯
 
 set "PY=%~dp0.venv\Scripts\python.exe"
 if not exist "%PY%" (
-    echo [é”™è¯¯] æœªæ‰¾åˆ°è™šæ‹ŸçŽ¯å¢ƒï¼š%PY%
+    echo [´íÎó] Î´ÕÒµ½ÐéÄâ»·¾³£º%PY%
     echo.
-    echo è¯·å…ˆåœ¨é¡¹ç›®ç›®å½•æ‰§è¡Œï¼š
+    echo ÇëÏÈÔÚÏîÄ¿Ä¿Â¼Ö´ÐÐ£º
     echo   python -m venv .venv
     echo   .venv\Scripts\activate
     echo   pip install -e ".[dev,orchestrator,mcp,api,literature,rl]"
@@ -17,28 +17,28 @@ if not exist "%PY%" (
     exit /b 1
 )
 
-rem å¦‚æžœ 8000 ç«¯å£å·²åœ¨ç›‘å¬ï¼Œç›´æŽ¥æ‰“å¼€æµè§ˆå™¨ï¼Œé¿å…é‡å¤å¯åŠ¨
+rem Èç¹û 8000 ¶Ë¿ÚÒÑÔÚ¼àÌý£¬Ö±½Ó´ò¿ªä¯ÀÀÆ÷£¬±ÜÃâÖØ¸´Æô¶¯
 netstat -ano | findstr /c:":8000 " | findstr /i "LISTENING" >nul
 if not errorlevel 1 (
-    echo æœåŠ¡å·²åœ¨è¿è¡Œï¼Œæ­£åœ¨æ‰“å¼€æµè§ˆå™¨...
+    echo ·þÎñÒÑÔÚÔËÐÐ£¬ÕýÔÚ´ò¿ªä¯ÀÀÆ÷...
     start "" "http://127.0.0.1:8000/"
     ping -n 3 127.0.0.1 >nul
     exit /b 0
 )
 
 echo ============================================================
-echo   æ™“æ‚¦ XiaoYue Â· åŸºäºŽä¹¦ç”Ÿå¤§æ¨¡åž‹çš„ AI ç§‘ç ”ç³»ç»Ÿå¹³å°
-echo   åœ°å€ï¼šhttp://127.0.0.1:8000/
-echo   åœæ­¢ï¼šåœ¨æœ¬çª—å£æŒ‰ Ctrl+Cï¼Œæˆ–åŒå‡»ã€Œä¸€é”®åœæ­¢.batã€
+echo   ÏþÔÃ XiaoYue ¡¤ »ùÓÚÊéÉú´óÄ£ÐÍµÄ AI ¿ÆÑÐÏµÍ³Æ½Ì¨
+echo   µØÖ·£ºhttp://127.0.0.1:8000/
+echo   Í£Ö¹£ºÔÚ±¾´°¿Ú°´ Ctrl+C£¬»òË«»÷¡¸Ò»¼üÍ£Ö¹.bat¡¹
 echo ============================================================
 echo.
 
-rem 5 ç§’åŽè‡ªåŠ¨æ‰“å¼€æµè§ˆå™¨ï¼ˆä¸é˜»å¡žæœåŠ¡å¯åŠ¨ï¼‰
+rem 5 Ãëºó×Ô¶¯´ò¿ªä¯ÀÀÆ÷£¨²»×èÈû·þÎñÆô¶¯£©
 start "" /min powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 5; Start-Process 'http://127.0.0.1:8000/'"
 
 set "PYTHONDONTWRITEBYTECODE=1"
 "%PY%" -m robo_scientist.api.server
 
 echo.
-echo æœåŠ¡å·²åœæ­¢ã€‚
+echo ·þÎñÒÑÍ£Ö¹¡£
 pause
