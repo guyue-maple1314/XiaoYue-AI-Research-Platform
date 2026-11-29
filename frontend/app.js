@@ -4,6 +4,7 @@
 const PHASES = ['intake','search','read','hypothesize','plan','approve','execute','analyze','review','write','archive'];
 const PHASE_CN = {intake:'立项',search:'检索',read:'精读',hypothesize:'假设',plan:'方案',approve:'审批',execute:'实验',analyze:'统计',review:'审稿',write:'写作',archive:'归档',completed:'已完成'};
 const ROLE_CN = {PI:'PI',检索员:'检索员',精读员:'精读员',假设生成器:'假设生成器',实验工程师:'实验工程师',统计师:'统计师',审稿人:'审稿人'};
+const KIND_CN = {hypothesis:'假设', report:'报告', phase:'阶段', review:'审稿', approval:'审批', experiment:'实验', plan:'方案'};
 const GRAPH_COLOR = {hypothesis:'#4f8cff', run:'#55c598', evidence:'#e2a33e'};
 // 演示/截图模式：禁用 SSE 与轮询，让页面在无头浏览器中快速稳定（?nostream=1）
 const NOSTREAM = new URLSearchParams(location.search).get('nostream') === '1';
@@ -307,11 +308,15 @@ function resetViews() {
   put('#board-metrics', '<div class="empty">尚未选择项目</div>');
   put('#board-pending', '');
   $('#board-approval').classList.add('hidden');
+  const errBox = $('#board-error');
+  if (errBox) { errBox.classList.add('hidden'); errBox.innerHTML = ''; }
   const brief = $('#board-brief');
   if (brief) brief.textContent = '';
   put('#stream', '<div class="empty">尚未选择项目。</div>');
   const dsl = $('#exp-dsl');
   if (dsl) dsl.textContent = '';
+  const narr0 = $('#exp-narrative');
+  if (narr0) { narr0.textContent = '方案生成后显示在这里。'; narr0.classList.add('muted'); }
   put('#runs-table', '');
   put('#papers', '<div class="empty">尚未选择项目</div>');
   put('#evidences', '');
@@ -414,7 +419,7 @@ function renderHome(d) {
   if (d.interrupted) {
     pending.unshift(`<div class="item"><span class="kind">approval</span>第 ${round} 轮实验方案待审批
       <button id="btn-go-approve" class="primary small">去审批</button></div>`);
-  } else if (currentPhase(d) && currentPhase(d) !== 'completed' && !d.worker_status && (d.next || []).length) {
+  } else if (currentPhase(d) && currentPhase(d) !== 'completed' && d.worker_status !== 'running' && (d.next || []).length) {
     pending.unshift(`<div class="item"><span class="kind">resume</span>研究停在「${esc(PHASE_CN[currentPhase(d)] || currentPhase(d))}」，可从断点继续
       <button id="btn-resume" class="primary small">继续执行</button></div>`);
   }
@@ -450,8 +455,21 @@ function renderBoard(d) {
   ];
   $('#board-metrics').innerHTML = kv.map(([k, v]) => `<div class="k">${esc(k)}</div><div>${esc(v)}</div>`).join('');
   $('#board-pending').innerHTML = (d.pending || []).length
-    ? d.pending.map((i) => `<div class="item"><span class="kind">${esc(i.kind)}</span>${esc(i.text)}</div>`).join('')
+    ? d.pending.map((i) => `<div class="item"><span class="kind">${esc(KIND_CN[i.kind] || i.kind)}</span>${esc(i.text)}</div>`).join('')
     : '<div class="empty">无未决事项</div>';
+  // 后台失败时把完整原因直接摆在看板上，避免只看到「当前任务：失败」无从下手
+  const errBox = $('#board-error');
+  if (errBox) {
+    if (d.worker_status === 'error') {
+      errBox.classList.remove('hidden');
+      errBox.innerHTML = `<b>执行失败</b>：${esc(d.worker_error || '未返回错误信息')}
+        <div class="muted small" style="margin-top:4px">处理方式：点下方「继续执行」重试；若是方案规模超限，系统会自动收敛到单机上限再跑。</div>
+        <button class="primary small" style="margin-top:6px" onclick="resumeProject()">继续执行</button>`;
+    } else {
+      errBox.classList.add('hidden');
+      errBox.innerHTML = '';
+    }
+  }
   $('#board-brief').textContent = d.resume_brief || '（暂无）';
 }
 
@@ -485,8 +503,12 @@ function approvalCardHtml(d) {
     ['预算', plan.budget ? Object.entries(plan.budget).map(([k, v]) => `${k}=${v}`).join(', ') : ''],
     ['指标', Array.isArray(plan.metrics) ? plan.metrics.join(', ') : ''],
   ].filter(([, v]) => v !== undefined && v !== null && v !== '');
-  return `<div class="kv">${kv.map(([k, v]) => `<div class="k">${esc(k)}</div><div>${esc(v)}</div>`).join('')}</div>
-    ${armsTable(plan.arms)}
+  return `<div class="narrative">${esc(plan.narrative || '（方案说明缺失，请展开技术细节查看）')}</div>
+    <details class="tech" ${plan.narrative ? '' : 'open'}>
+      <summary>技术细节（方案 ID / 种子 / 各组参数）</summary>
+      <div class="kv">${kv.map(([k, v]) => `<div class="k">${esc(k)}</div><div>${esc(v)}</div>`).join('')}</div>
+      ${armsTable(plan.arms)}
+    </details>
     <p class="muted small">第 ${round} 轮方案。通过后开始执行实验；若审稿人驳回并产生修订方案，
     默认沿用本次授权自动放行（可取消下方勾选改为每轮确认）。</p>`;
 }
@@ -610,6 +632,11 @@ async function renderExperiment() {
   const s = d.state || {};
   const plan = s.plan || {};
   $('#exp-dsl').textContent = plan.dsl_json || '（无实验方案）';
+  const narr = $('#exp-narrative');
+  if (narr) {
+    narr.textContent = plan.narrative || (plan.dsl_json ? '（本方案生成于旧版本，暂无文字说明）' : '方案生成后显示在这里。');
+    narr.classList.toggle('muted', !plan.narrative);
+  }
   const runs = s.runs || [];
   $('#runs-table').innerHTML = `<thead><tr><th>轮次</th><th>运行</th><th>种子</th><th>状态</th><th>mean_return</th><th>success_rate</th><th>产物</th></tr></thead><tbody>` +
     runs.map((r) => `<tr><td>R${Number(r.revision || 0) + 1}</td><td>${esc(r.id)}</td><td>${esc(r.seed)}</td><td>${r.status === 'success' ? '✅' : '❌'} ${esc(r.status)}</td>

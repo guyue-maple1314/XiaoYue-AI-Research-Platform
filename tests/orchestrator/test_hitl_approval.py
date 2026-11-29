@@ -53,6 +53,10 @@ async def test_approval_payload_is_readable(tmp_path: Path) -> None:
         assert plan["env_id"] and plan["algorithm"]
         assert plan["arms"] and plan["seeds"] and plan["n_runs"] == len(plan["arms"]) * len(plan["seeds"])
         assert plan["metrics"]
+        # 方案必须带一段人话说明，不能只有参数名和代码
+        assert plan["narrative"]
+        assert "实验怎么做" in plan["narrative"] and "跑多少" in plan["narrative"]
+        assert "total_timesteps" not in plan["narrative"]
         assert len(text) < 2000, f"审批载荷过大：{len(text)} 字符"
     finally:
         await runner.close()
@@ -119,3 +123,30 @@ async def test_reject_still_requires_reapproval(tmp_path: Path, decision: str) -
         assert snap["interrupts"][0]["round"] == 2
     finally:
         await runner.close()
+
+
+def test_oversized_plan_is_fitted_before_execution() -> None:
+    """超限方案（3 臂 × 25 种子）必须在执行前收敛，而不是审批通过后抛错。"""
+    from robo_scientist.orchestrator.real_nodes import fit_plan_to_guard
+    from robo_scientist.planner.schemas import ArmConfig, Budget, ExperimentDSL
+
+    dsl = ExperimentDSL(
+        id="EXP-fit",
+        name="规模收敛用例",
+        env_id="MiniGrid-DoorKey-6x6-v0",
+        algorithm="PPO",
+        arms=[
+            ArmConfig(name=f"arm{i}", role="control", parameters={"total_timesteps": 500_000})
+            for i in range(3)
+        ],
+        seeds=list(range(25)),
+        budget=Budget(total_timesteps=500_000, wallclock_minutes=240, max_runs=75),
+        metrics=["success_rate"],
+    )
+    fitted, notes = fit_plan_to_guard(dsl, max_runs=16, max_steps=1_000_000)
+    assert notes and "收敛" in notes[0]
+    assert len(fitted.arms) * len(fitted.seeds) <= 16
+    assert fitted.budget.max_runs == len(fitted.arms) * len(fitted.seeds)
+    # 幂等：再收敛一次不应再改动
+    again, notes2 = fit_plan_to_guard(fitted, max_runs=16, max_steps=1_000_000)
+    assert notes2 == [] and again.seeds == fitted.seeds

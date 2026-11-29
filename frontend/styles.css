@@ -243,6 +243,12 @@ tr:hover td { background: var(--panel-2); }
 .approval { margin-top: 10px; border: 1px solid var(--warn); border-radius: 8px; padding: 10px; }
 .approval-title { color: var(--warn); font-weight: 600; margin-bottom: 6px; }
 
+.banner { border: 1px solid var(--warn); background: rgba(226, 163, 62, .10); border-radius: 8px; padding: 10px 12px; font-size: 12px; margin-bottom: 12px; }
+.banner.err { border-color: #d9534f; background: rgba(217, 83, 79, .10); color: #d9534f; }
+.narrative { white-space: pre-wrap; font-size: 13px; line-height: 1.75; margin: 0 0 10px; }
+details.tech { margin-top: 8px; }
+details.tech > summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+
 /* ---------- scrollbars ---------- */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }

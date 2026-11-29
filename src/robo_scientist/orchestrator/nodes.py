@@ -36,6 +36,113 @@ def _log(node: str, action: str, detail: dict[str, Any] | None = None) -> dict[s
     }
 
 
+#: 环境 id → 人话描述（未登记的环境原样展示，便于后续补充）
+_ENV_CN = {
+    "CartPole-v1": "小车倒立摆（CartPole）",
+    "MiniGrid-DoorKey-5x5-v0": "MiniGrid 找钥匙开门 5×5 网格世界",
+    "MiniGrid-DoorKey-6x6-v0": "MiniGrid 找钥匙开门 6×6 网格世界",
+    "MiniGrid-Empty-5x5-v0": "MiniGrid 空房间 5×5 网格世界",
+    "MiniGrid-Empty-6x6-v0": "MiniGrid 空房间 6×6 网格世界",
+    "MiniGrid-MultiRoom-N2-S4-v0": "MiniGrid 多房间 2 房间任务",
+}
+
+#: 指标名 → 人话描述
+_METRIC_CN = {
+    "success_rate": "任务成功率",
+    "mean_return": "平均回报（越高越好）",
+    "avg_return": "平均回报（越高越好）",
+    "eval_return": "评估回报",
+    "steps_to_threshold": "达到目标所需的训练步数（越少越省）",
+    "episode_length": "每回合步数",
+    "loss": "训练损失",
+}
+
+#: 实验臂角色 → 人话描述
+_ROLE_CN = {
+    "control": "对照组（基线做法）",
+    "treatment": "实验组（新做法）",
+    "ablation": "消融组（去掉某个部件，用来确认它是否真的有用）",
+}
+
+
+#: 常见实验参数 → 人话描述（翻译不了的参数不进正文，避免用户看代码）
+_PARAM_CN = {
+    "intrinsic_coef": "好奇心奖励系数",
+    "curiosity_coef": "好奇心奖励系数",
+    "reward_variant": "奖励设计",
+    "clip_eps": "策略更新幅度上限",
+    "learning_rate": "学习率",
+    "lr": "学习率",
+    "gamma": "折扣因子",
+    "entropy_coef": "探索强度",
+    "batch_size": "每批样本数",
+    "n_steps": "每次采样步数",
+}
+
+
+def _humanize_params(params: dict[str, Any]) -> str:
+    """把能翻译的参数写成中文；翻译不了的（训练步数等技术项）不展示。"""
+    parts = []
+    for k, v in (params or {}).items():
+        if k == "total_timesteps":
+            continue
+        label = _PARAM_CN.get(k)
+        if not label:
+            continue
+        if isinstance(v, float):
+            v = round(v, 4)
+        parts.append(f"{label} {v}")
+    return "，".join(parts)
+
+
+def plan_narrative(
+    plan: ExperimentSpec,
+    *,
+    question: str = "",
+    hypothesis: str = "",
+) -> str:
+    """把实验方案翻译成**人能看懂的中文说明**（用于审批卡与实验页，不暴露代码）。"""
+    try:
+        dsl = json.loads(plan.dsl_json) if plan.dsl_json else {}
+    except (ValueError, TypeError):
+        dsl = {}
+    arms = dsl.get("arms") or []
+    seeds = list(plan.seeds or dsl.get("seeds") or [])
+    steps = int((plan.budget or {}).get("total_timesteps") or 0)
+    for arm in arms:
+        steps = max(steps, int((arm.get("parameters") or {}).get("total_timesteps") or 0))
+    n_runs = max(1, len(arms) or 1) * max(1, len(seeds))
+    minutes = (plan.budget or {}).get("wallclock_minutes")
+
+    env_label = _ENV_CN.get(plan.env_id or "", plan.env_id or "未指定环境")
+    lines: list[str] = []
+    if question:
+        lines.append(f"要回答的问题：{question}")
+    if hypothesis:
+        lines.append(f"本轮要验证的假设：{hypothesis}")
+    lines.append(
+        f"实验怎么做：在「{env_label}」里训练 {plan.algorithm or '强化学习'} 智能体，"
+        f"分成 {len(arms) or 1} 组做对照比较。"
+    )
+    for i, arm in enumerate(arms[:8], 1):
+        role = _ROLE_CN.get(str(arm.get("role", "")), str(arm.get("role", "")) or "实验组")
+        params = _humanize_params(arm.get("parameters") or {})
+        lines.append(f"  第 {i} 组「{arm.get('name', f'组{i}')}」：{role}" + (f"，关键设置：{params}" if params else ""))
+    lines.append(
+        f"跑多少：每组用 {len(seeds)} 个随机种子重复实验，"
+        f"合计 {n_runs} 次训练" + (f"，每次 {steps:,} 步" if steps else "") + "。"
+        + (f"预计总耗时约 {minutes} 分钟。" if minutes else "")
+    )
+    metrics = [_METRIC_CN.get(m, m) for m in (plan.metrics or [])]
+    if metrics:
+        lines.append(f"看什么：{'、'.join(metrics)}。")
+    lines.append(
+        "怎样算成功：会比较各组的平均表现和波动，并做统计检验，"
+        "只有差异足够显著、且在多组随机种子上稳定，才算支持假设；数据不支持就如实写不支持。"
+    )
+    return "\n".join(lines)
+
+
 def plan_summary(plan: ExperimentSpec | None, round_no: int = 1) -> dict[str, Any]:
     """把实验方案压成**可读的审批摘要**（不包含 dsl_json 原始串，供 HITL 弹窗直接渲染）。"""
     if plan is None:
@@ -69,6 +176,7 @@ def plan_summary(plan: ExperimentSpec | None, round_no: int = 1) -> dict[str, An
         "budget": plan.budget,
         "metrics": list(plan.metrics),
         "power": power,
+        "narrative": plan.narrative or plan_narrative(plan),
     }
 
 
@@ -184,6 +292,15 @@ class StubNodes:
             revision=revision,
             is_stub=True,
         )
+        spec = spec.model_copy(update={
+            "narrative": plan_narrative(
+                spec,
+                question=state["meta"].question,
+                hypothesis=(state.get("hypotheses") or [None])[-1].statement
+                if state.get("hypotheses")
+                else "",
+            )
+        })
         self.bus.emit(
             EventType.AGENT_MESSAGE,
             phase="plan",

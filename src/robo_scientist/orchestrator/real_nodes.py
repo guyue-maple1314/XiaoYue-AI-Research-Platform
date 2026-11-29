@@ -18,7 +18,7 @@ from robo_scientist.agents import AgentRuntime, RoleName
 from robo_scientist.config import get_settings
 from robo_scientist.gateway.client import ModelGateway
 from robo_scientist.orchestrator.events import EventBus, EventType
-from robo_scientist.orchestrator.nodes import StubNodes, _log
+from robo_scientist.orchestrator.nodes import StubNodes, _log, plan_narrative
 from robo_scientist.orchestrator.state import (
     AnalysisResult,
     ExperimentRun,
@@ -238,6 +238,66 @@ def _insert_figure_embed(markdown: str, embed: str) -> str:
     if m:
         return markdown[: m.start()].rstrip() + "\n\n" + embed.strip() + "\n\n" + markdown[m.start():]
     return markdown.rstrip() + "\n\n" + embed.strip() + "\n"
+
+
+def fit_plan_to_guard(
+    dsl: ExperimentDSL, *, max_runs: int, max_steps: int
+) -> tuple[ExperimentDSL, list[str]]:
+    """把超出单机安全上限的方案收敛到上限内，返回（收敛后 DSL，人话说明）。
+
+    历史方案里出现过「3 臂 × 25 种子 × 50 万步 = 75 次 × 50 万步」，审批通过后
+    执行节点直接抛错、界面只显示「失败」。这里在方案阶段就按上限收敛并说明改动，
+    让用户批准的就是真正能跑起来的规模。
+    """
+    notes: list[str] = []
+    arms = list(dsl.arms or [])
+    n_arms = max(1, len(arms))
+    budget = dsl.budget
+
+    steps = int(getattr(budget, "total_timesteps", 0) or 0)
+    for arm in arms:
+        steps = max(steps, int((arm.parameters or {}).get("total_timesteps") or 0))
+    if max_steps > 0 and steps > max_steps:
+        budget = budget.model_copy(update={"total_timesteps": max_steps})
+        arms = [
+            arm.model_copy(
+                update={
+                    "parameters": {**(arm.parameters or {}), "total_timesteps": max_steps}
+                }
+            )
+            for arm in arms
+        ]
+        notes.append(f"每次训练步数从 {steps:,} 降到安全上限 {max_steps:,} 步")
+
+    seeds = list(dsl.seeds or [])
+    # 实际执行矩阵是「臂数 × 种子数」（见 rl_lab.expand_dsl），超限时按上限收缩种子数，
+    # 并在臂数本身超限时截断实验臂。
+    if max_runs > 0 and n_arms * max(1, len(seeds)) > max_runs:
+        before = n_arms * max(1, len(seeds))
+        if n_arms > max_runs:
+            arms = arms[:max_runs]
+            n_arms = len(arms)
+        allowed = max(1, max_runs // n_arms)
+        if len(seeds) > allowed:
+            seeds = seeds[:allowed]
+        notes.append(
+            f"实验次数从 {before} 次收敛到 {n_arms} 组 × {len(seeds)} 个种子 = "
+            f"{n_arms * len(seeds)} 次（单机上限 {max_runs} 次）"
+        )
+
+    if not notes:
+        return dsl, notes
+    budget = budget.model_copy(update={"max_runs": n_arms * len(seeds)})
+    note_text = "；".join(notes)
+    fitted = dsl.model_copy(
+        update={
+            "arms": arms,
+            "seeds": seeds,
+            "budget": budget,
+            "notes": (dsl.notes + f"\n[规模收敛] {note_text}").strip(),
+        }
+    )
+    return fitted, notes
 
 
 class RealNodes:
@@ -543,6 +603,8 @@ class RealNodes:
                 "budget": dsl.budget.model_copy(update={"max_runs": planned}),
                 "notes": (dsl.notes + "\n[演示预算] " + "；".join(notes)).strip(),
             })
+        # 超出单机上限的方案在这里就收敛，审批卡展示的即实际可执行的规模
+        dsl, _ = self._fit_scale(dsl, phase="plan")
         errors = [v for v in violations if v.severity == "error"]
         if errors:
             msg = "；".join(f"[{v.code}] {v.message}" for v in errors)
@@ -550,7 +612,14 @@ class RealNodes:
             raise RuntimeError(f"实验方案静态预检失败：{msg}")
         revision = state.get("revision_count", 0)
         spec = dsl.to_state_spec()
-        spec = spec.model_copy(update={"revision": revision})
+        spec = spec.model_copy(
+            update={
+                "revision": revision,
+                "narrative": plan_narrative(
+                    spec, question=state["meta"].question, hypothesis=sh.statement
+                ),
+            }
+        )
         self.runtime.tool_activity(
             RoleName.ENGINEER, "plan_experiment", phase="plan",
             detail={"exp_id": dsl.id, "rounds": rounds},
@@ -570,6 +639,26 @@ class RealNodes:
         }
 
     # ------------------------------------------------------------ execute（实验工程师 / A2A）
+    def _guard_caps(self) -> tuple[int, int]:
+        """单机安全上限（run 数 / 单 run 步数）。"""
+        return (
+            int(getattr(self.settings, "robo_max_runs_guard", 16) or 16),
+            int(getattr(self.settings, "robo_max_steps_guard", 1_000_000) or 1_000_000),
+        )
+
+    def _fit_scale(self, dsl: ExperimentDSL, *, phase: str) -> tuple[ExperimentDSL, list[str]]:
+        """超出单机上限的方案在**执行前**就收敛，避免审批通过后必然失败。"""
+        max_runs, max_steps = self._guard_caps()
+        fitted, notes = fit_plan_to_guard(dsl, max_runs=max_runs, max_steps=max_steps)
+        if notes:
+            self.bus.emit(
+                EventType.RUN_METRIC,
+                phase=phase,
+                message="[规模收敛] 方案超出单机安全上限，已自动收敛：" + "；".join(notes),
+                data={"role": RoleName.ENGINEER, "fitted": True},
+            )
+        return fitted, notes
+
     def _guard_scale(self, dsl: ExperimentDSL, overrides: dict[str, Any]) -> None:
         """安全护栏：拒绝超大规模方案，避免一次点击把机器跑满。
 
@@ -580,7 +669,8 @@ class RealNodes:
             return
         seeds = overrides.get("seeds_override") or dsl.seeds or [0]
         arms = dsl.arms or []
-        n_runs = len(arms) * max(1, len(seeds)) * max(1, int(dsl.n_repeats or 1))
+        # 执行矩阵是「臂 × 种子」，不含 n_repeats（expand_dsl 只按 seeds 展开）
+        n_runs = len(arms) * max(1, len(seeds))
         steps = int(getattr(dsl.budget, "total_timesteps", 0) or 0) if dsl.budget else 0
         for arm in arms:
             steps = max(steps, int((arm.parameters or {}).get("total_timesteps") or 0))
@@ -610,13 +700,32 @@ class RealNodes:
         from robo_scientist.planner.design import normalize_env
 
         dsl, env_notes = normalize_env(dsl)
+        plan_changed = bool(env_notes)
         if env_notes:
-            plan = plan.model_copy(update={"env_id": dsl.env_id, "algorithm": dsl.algorithm})
+            plan = plan.model_copy(update={
+                "env_id": dsl.env_id,
+                "algorithm": dsl.algorithm,
+                "dsl_json": dsl.model_dump_json(),
+            })
             self.bus.emit(
                 EventType.RUN_METRIC, phase="execute",
                 message="[执行前兜底] " + "；".join(env_notes),
                 data={"role": RoleName.ENGINEER, "env_id": dsl.env_id, "algorithm": dsl.algorithm},
             )
+        # 老 checkpoint 里可能残留超限方案（例如 3 臂 × 25 种子 × 50 万步），
+        # 直接执行会抛错；这里按上限收敛，保证「继续执行」真的能跑完。
+        if not overrides:
+            dsl, fit_notes = self._fit_scale(dsl, phase="execute")
+            if fit_notes:
+                plan_changed = True
+                plan = plan.model_copy(
+                    update={
+                        "seeds": list(dsl.seeds),
+                        "budget": dsl.budget.model_dump(exclude_defaults=True),
+                        "dsl_json": dsl.model_dump_json(),
+                    }
+                )
+                plan = plan.model_copy(update={"narrative": plan_narrative(plan)})
         self._guard_scale(dsl, overrides)
 
         if self.a2a_endpoint:
@@ -630,7 +739,7 @@ class RealNodes:
                 )
 
             batch_dict = await call_experiment_task(
-                self.a2a_endpoint, plan.dsl_json, overrides=overrides, on_progress=_progress
+                self.a2a_endpoint, dsl.model_dump_json(), overrides=overrides, on_progress=_progress
             )
         else:
             from mcp_servers.rl_lab.service import RLLabService
@@ -681,7 +790,7 @@ class RealNodes:
         return {
             "phase": "execute",
             "runs": runs,
-            **({"plan": plan} if env_notes else {}),
+            **({"plan": plan} if plan_changed else {}),
             **_log("execute", "runs-complete", {
                 "n": len(runs), "n_success": batch_dict.get("n_success"),
                 "summary_dir": batch_dict.get("summary_dir", ""),

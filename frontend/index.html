@@ -1,10 +1,10 @@
-﻿<!doctype html>
+﻿﻿﻿<!doctype html>
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>晓悦 XiaoYue · AI 科研系统平台</title>
-<link rel="stylesheet" href="styles.css?v=11" />
+<link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body>
 <div id="app">
@@ -84,6 +84,7 @@
           <div class="card-head"><h2>阶段时间线</h2><span id="board-phase" class="badge"></span></div>
           <div id="timeline" class="timeline"></div>
         </div>
+        <div id="board-error" class="banner err hidden"></div>
         <div class="grid-2">
           <div class="card">
             <h3>当前任务与指标</h3>
@@ -130,7 +131,14 @@
       <!-- 4. 实验 -->
       <div class="view" id="view-experiment">
         <div class="grid-2">
-          <div class="card"><h3>实验方案（DSL）</h3><pre id="exp-dsl" class="pre tall"></pre></div>
+          <div class="card">
+            <h3>实验方案（人话版）</h3>
+            <div id="exp-narrative" class="narrative muted">方案生成后显示在这里。</div>
+            <details class="tech">
+              <summary>技术细节（给懂行的人看）</summary>
+              <pre id="exp-dsl" class="pre tall"></pre>
+            </details>
+          </div>
           <div class="card"><h3>学习曲线（跨种子均值）</h3><canvas id="curve-canvas" width="720" height="360"></canvas></div>
         </div>
         <div class="card"><h3>运行列表</h3><div class="table-wrap"><table id="runs-table"></table></div></div>
@@ -206,6 +214,6 @@
   </div>
 </div>
 
-<script src="app.js?v=11"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

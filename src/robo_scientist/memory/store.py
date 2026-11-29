@@ -396,7 +396,10 @@ class ResearchMemory:
             items.append({"kind": "report", "text": "技术报告尚未生成"})
         phase = str(state.get("phase") or "")
         if phase and phase != _CONCLUSION_PHASE:
-            items.append({"kind": "phase", "text": f"研究停在阶段 {phase}，可从中断点续跑"})
+            items.append({
+                "kind": "phase",
+                "text": f"研究停在「{_PHASE_CN.get(phase, phase)}」阶段，可点「继续执行」接着跑",
+            })
         return items
 
     def resume_brief(self, thread_id: str) -> str:
@@ -421,7 +424,7 @@ class ResearchMemory:
         rows += [
             "",
             "## 下一步建议",
-            "- 按未决事项逐项处理；续跑入口：`ResearchRunner.resume(thread_id)`",
+            "- 按未决事项逐项处理；回到平台点「继续执行」即可从中断处接着跑，无需命令行。",
         ]
         return "\n".join(rows)
 

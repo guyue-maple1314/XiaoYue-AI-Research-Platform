@@ -67,6 +67,7 @@ class ExperimentSpec(BaseModel):
     revision: int = 0
     is_stub: bool = False
     dsl_json: str = ""  # 完整实验 DSL（planner.ExperimentDSL）序列化投影，供执行器展开
+    narrative: str = ""  # 面向人的中文方案说明（不含参数名/代码）
 
 
 class ExperimentRun(BaseModel):

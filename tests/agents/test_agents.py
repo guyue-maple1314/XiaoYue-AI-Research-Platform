@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
-
 from mcp_servers.rl_lab.schemas import BatchResult, RunMetrics, RunResult, RunSpec
 from robo_scientist.agents import ALL_ROLES, AgentRuntime, get_role, role_prompt
 from robo_scientist.gateway.models import GatewayResponse, ModelRole
@@ -25,7 +23,7 @@ from robo_scientist.orchestrator.state import (
     Paper,
     ProjectMeta,
 )
-from robo_scientist.planner.schemas import ResearchHypothesis
+from robo_scientist.planner.schemas import ExperimentDSL, ResearchHypothesis
 
 
 class ScriptedGateway:
@@ -323,15 +321,14 @@ def _huge_dsl(arms: int, seeds: list[int], timesteps: int) -> str:
 
 
 async def test_execute_guard_blocks_oversized_plan():
-    """安全护栏：历史超大方案（如 4 臂 × 11 种子 × 20 万步）必须被拒绝，避免跑满机器。"""
+    """安全护栏：历史超大方案（如 4 臂 × 11 种子 × 20 万步）在执行前收敛到上限内再跑。"""
     nodes = RealNodes(EventBus(), ScriptedGateway([]))
-    plan = ExperimentSpec(
-        id="EXP-HUGE", name="huge", env_id="CartPole-v1", algorithm="PPO",
-        seeds=list(range(11)), dsl_json=_huge_dsl(4, list(range(11)), 200000),
-    )
-    with pytest.raises(RuntimeError) as ei:
-        await nodes.execute({"meta": _meta(), "plan": plan})
-    assert "安全上限" in str(ei.value) and "44" in str(ei.value)
+    dsl = ExperimentDSL.model_validate_json(_huge_dsl(4, list(range(11)), 200000))
+    fitted, notes = nodes._fit_scale(dsl, phase="execute")
+    assert notes and "收敛" in notes[0]
+    assert len(fitted.arms) * len(fitted.seeds) <= 16
+    # 收敛后必须能通过护栏，不会再出现「审批通过 → 执行抛错」的死局
+    nodes._guard_scale(fitted, {})
 
 
 async def test_execute_guard_skips_demo_budget(monkeypatch):
